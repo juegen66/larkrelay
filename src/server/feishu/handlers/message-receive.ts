@@ -1,5 +1,10 @@
 import { RequestContext } from "@mastra/core/request-context";
 
+import {
+  buildConversationPrompt,
+  listRecentConversationMessages,
+  saveConversationMessage,
+} from "@/server/agents/feishu-conversation";
 import { resolveFeishuAgentRoute } from "@/server/agents/feishu-agent-router";
 
 import { replyTextMessage } from "../client";
@@ -72,7 +77,32 @@ export async function handleMessageReceive(
     userOpenId: sender.sender_id?.open_id,
     text,
   });
-  const result = await route.agent.generate(route.inputText, {
+  const history = await listRecentConversationMessages({
+    clerkId,
+    chatId: message.chat_id,
+  });
+  const inputText = buildConversationPrompt({
+    history,
+    latestUserMessage: route.inputText,
+  });
+
+  console.info("[feishu] conversation context", {
+    messageId: message.message_id,
+    chatId: message.chat_id,
+    historyMessageCount: history.length,
+  });
+
+  await saveConversationMessage({
+    clerkId,
+    appId,
+    chatId: message.chat_id,
+    messageId: message.message_id,
+    senderOpenId: sender.sender_id?.open_id,
+    role: "user",
+    text,
+  });
+
+  const result = await route.agent.generate(inputText, {
     requestContext: new RequestContext([
       ["clerkId", clerkId],
       ["feishuChatId", message.chat_id],
@@ -89,4 +119,16 @@ export async function handleMessageReceive(
   });
 
   await replyTextMessage(appId, message.message_id, result.text);
+  console.info("[feishu] sent reply", {
+    messageId: message.message_id,
+    chatId: message.chat_id,
+    finalMessage: result.text,
+  });
+  await saveConversationMessage({
+    clerkId,
+    appId,
+    chatId: message.chat_id,
+    role: "assistant",
+    text: result.text,
+  });
 }

@@ -5,7 +5,7 @@ import Link from "next/link";
 import "./globals.css";
 
 const geistSans = Geist({
-  variable: "--font-geist-sans",
+  variable: "--font-sans",
   subsets: ["latin"],
 });
 
@@ -45,6 +45,12 @@ export default function RootLayout({
                   className="rounded-md px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
                 >
                   Agent
+                </Link>
+                <Link
+                  href="/mcp"
+                  className="rounded-md px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
+                >
+                  MCP
                 </Link>
               </Show>
               <Show when="signed-out">

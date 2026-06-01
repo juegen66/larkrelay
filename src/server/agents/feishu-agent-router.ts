@@ -9,6 +9,7 @@ import {
   agentRoutes,
   userAgents,
 } from "@/server/db/schema";
+import { getInstalledMcpServersForAgent } from "@/server/mcp";
 
 type RouteScopeType = "command" | "chat" | "user" | "default";
 
@@ -123,9 +124,17 @@ async function toResolvedUserAgent(
   source: ResolvedFeishuAgent["source"],
 ): Promise<ResolvedFeishuAgent> {
   const capabilityGroups = await listAgentCapabilityGroups(clerkId, agentConfig.id);
+  const installedMcpServers = await getInstalledMcpServersForAgent(
+    clerkId,
+    agentConfig.id,
+  );
 
   return {
-    agent: createUserDefinedAgent({ ...agentConfig, capabilityGroups }),
+    agent: await createUserDefinedAgent({
+      ...agentConfig,
+      capabilityGroups,
+      installedMcpServers,
+    }),
     inputText,
     source,
     userAgent: agentConfig,

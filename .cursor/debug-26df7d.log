@@ -1,0 +1,16 @@
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:entry","message":"listUserMcpServers called","data":{"clerkId":"user_3EUouHFXQFi8dvxnLpvQDb3oCJi"},"timestamp":1780297344064,"hypothesisId":"H1"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:success","message":"listUserMcpServers succeeded","data":{"rowCount":0},"timestamp":1780297344531,"hypothesisId":"H1","runId":"post-fix"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:entry","message":"listUserMcpServers called","data":{"clerkId":"user_3EUouHFXQFi8dvxnLpvQDb3oCJi"},"timestamp":1780297416799,"hypothesisId":"H1"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:success","message":"listUserMcpServers succeeded","data":{"rowCount":1},"timestamp":1780297417488,"hypothesisId":"H1","runId":"post-fix"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:entry","message":"listUserMcpServers called","data":{"clerkId":"user_3EUouHFXQFi8dvxnLpvQDb3oCJi"},"timestamp":1780297421542,"hypothesisId":"H1"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:success","message":"listUserMcpServers succeeded","data":{"rowCount":1},"timestamp":1780297422294,"hypothesisId":"H1","runId":"post-fix"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:entry","message":"listUserMcpServers called","data":{"clerkId":"user_3EUouHFXQFi8dvxnLpvQDb3oCJi"},"timestamp":1780297427390,"hypothesisId":"H1"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:success","message":"listUserMcpServers succeeded","data":{"rowCount":1},"timestamp":1780297428000,"hypothesisId":"H1","runId":"post-fix"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:entry","message":"listUserMcpServers called","data":{"clerkId":"user_3EUouHFXQFi8dvxnLpvQDb3oCJi"},"timestamp":1780297436190,"hypothesisId":"H1"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:success","message":"listUserMcpServers succeeded","data":{"rowCount":1},"timestamp":1780297437294,"hypothesisId":"H1","runId":"post-fix"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:entry","message":"listUserMcpServers called","data":{"clerkId":"user_3EUouHFXQFi8dvxnLpvQDb3oCJi"},"timestamp":1780297437410,"hypothesisId":"H1"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:success","message":"listUserMcpServers succeeded","data":{"rowCount":1},"timestamp":1780297437876,"hypothesisId":"H1","runId":"post-fix"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:entry","message":"listUserMcpServers called","data":{"clerkId":"user_3EUouHFXQFi8dvxnLpvQDb3oCJi"},"timestamp":1780297439164,"hypothesisId":"H1"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:success","message":"listUserMcpServers succeeded","data":{"rowCount":1},"timestamp":1780297439987,"hypothesisId":"H1","runId":"post-fix"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:entry","message":"listUserMcpServers called","data":{"clerkId":"user_3EUouHFXQFi8dvxnLpvQDb3oCJi"},"timestamp":1780297440689,"hypothesisId":"H1"}
+{"sessionId":"26df7d","location":"mcp/index.ts:listUserMcpServers:success","message":"listUserMcpServers succeeded","data":{"rowCount":1},"timestamp":1780297441311,"hypothesisId":"H1","runId":"post-fix"}

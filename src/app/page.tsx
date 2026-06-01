@@ -45,6 +45,12 @@ export default function Home() {
             >
               管理自定义 Agent
             </Link>
+            <Link
+              href="/mcp"
+              className="inline-flex h-11 items-center justify-center rounded-md border border-zinc-300 px-5 text-sm font-medium text-zinc-900 transition-colors hover:bg-white dark:border-zinc-700 dark:text-zinc-50 dark:hover:bg-zinc-900"
+            >
+              管理 MCP 外部能力
+            </Link>
           </div>
         </Show>
       </main>

@@ -22,6 +22,7 @@ type UserAgent = {
   instructions: string;
   routes: AgentRoute[];
   capabilityGroups: string[];
+  installedMcpServerIds: number[];
 };
 
 type CapabilityGroup = {
@@ -34,6 +35,22 @@ type CapabilityGroup = {
 type AgentsResponse = {
   agents: UserAgent[];
   capabilityGroups: CapabilityGroup[];
+  mcpServers: McpServer[];
+};
+
+type McpServer = {
+  id: number;
+  name: string;
+  description: string | null;
+  serverUrl: string;
+  authType: "none" | "bearer_token" | "custom_headers";
+  hasAuthConfig: boolean;
+  isActive: boolean;
+  lastValidatedAt: string | null;
+  lastValidationStatus: "unknown" | "success" | "error";
+  lastValidationError: string | null;
+  createdAt: string;
+  updatedAt: string;
 };
 
 type FeishuOAuthStatus =
@@ -65,6 +82,7 @@ type AgentForm = {
   userOpenId: string;
   isDefault: boolean;
   capabilityGroups: string[];
+  installedMcpServerIds: number[];
 };
 
 const emptyForm: AgentForm = {
@@ -78,6 +96,7 @@ const emptyForm: AgentForm = {
   userOpenId: "",
   isDefault: false,
   capabilityGroups: [],
+  installedMcpServerIds: [],
 };
 
 function getRouteValue(agent: UserAgent, scopeType: ScopeType) {
@@ -95,6 +114,7 @@ function toForm(agent: UserAgent): AgentForm {
     userOpenId: getRouteValue(agent, "user"),
     isDefault: agent.routes.some((route) => route.scopeType === "default"),
     capabilityGroups: agent.capabilityGroups,
+    installedMcpServerIds: agent.installedMcpServerIds,
   };
 }
 
@@ -142,6 +162,7 @@ function routeLabel(route: AgentRoute) {
 export function AgentManager() {
   const [agents, setAgents] = useState<UserAgent[]>([]);
   const [capabilityGroups, setCapabilityGroups] = useState<CapabilityGroup[]>([]);
+  const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
   const [feishuOAuthStatus, setFeishuOAuthStatus] =
     useState<FeishuOAuthStatus | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -175,6 +196,7 @@ export function AgentManager() {
 
         setAgents(data.agents);
         setCapabilityGroups(data.capabilityGroups);
+        setMcpServers(data.mcpServers);
         if (data.agents[0]) {
           setSelectedId(data.agents[0].id);
           setForm(toForm(data.agents[0]));
@@ -248,6 +270,7 @@ export function AgentManager() {
       description: form.description,
       instructions: form.instructions,
       capabilityGroups: form.capabilityGroups,
+      installedMcpServerIds: form.installedMcpServerIds,
       routes: buildRoutes(form),
     };
 
@@ -269,6 +292,7 @@ export function AgentManager() {
 
       setAgents(data.agents);
       setCapabilityGroups(data.capabilityGroups);
+      setMcpServers(data.mcpServers);
       const savedAgent =
         data.agents.find((agent) => agent.slug === payload.slug) ?? data.agents[0] ?? null;
       setSelectedId(savedAgent?.id ?? null);
@@ -303,6 +327,7 @@ export function AgentManager() {
 
       setAgents(data.agents);
       setCapabilityGroups(data.capabilityGroups);
+      setMcpServers(data.mcpServers);
       const nextAgent = data.agents[0] ?? null;
       setSelectedId(nextAgent?.id ?? null);
       setForm(nextAgent ? toForm(nextAgent) : emptyForm);
@@ -320,6 +345,15 @@ export function AgentManager() {
       capabilityGroups: checked
         ? [...new Set([...current.capabilityGroups, groupKey])]
         : current.capabilityGroups.filter((key) => key !== groupKey),
+    }));
+  }
+
+  function toggleMcpServer(serverId: number, checked: boolean) {
+    setForm((current) => ({
+      ...current,
+      installedMcpServerIds: checked
+        ? [...new Set([...current.installedMcpServerIds, serverId])]
+        : current.installedMcpServerIds.filter((id) => id !== serverId),
     }));
   }
 
@@ -539,6 +573,84 @@ export function AgentManager() {
               </label>
             ))}
           </div>
+        </section>
+
+        <section className="grid gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+                已安装 MCP
+              </h3>
+              <p className="mt-1 text-sm leading-6 text-zinc-500">
+                给当前 Agent 挂载用户自定义的远程 MCP 外部能力。
+              </p>
+            </div>
+            <Link
+              className="text-sm font-medium text-zinc-900 underline-offset-4 hover:underline dark:text-zinc-50"
+              href="/mcp"
+            >
+              管理 MCP 连接
+            </Link>
+          </div>
+
+          {mcpServers.length === 0 ? (
+            <p className="rounded-md border border-dashed border-zinc-300 px-4 py-4 text-sm leading-6 text-zinc-500 dark:border-zinc-700">
+              还没有可安装的 MCP 连接，先去 MCP 管理页创建一个远程连接。
+            </p>
+          ) : (
+            <div className="grid gap-3">
+              {mcpServers.map((server) => (
+                <label
+                  className="flex items-start gap-3 rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-800"
+                  key={server.id}
+                >
+                  <input
+                    checked={form.installedMcpServerIds.includes(server.id)}
+                    className="mt-1 size-4 accent-zinc-900"
+                    onChange={(event) =>
+                      toggleMcpServer(server.id, event.target.checked)
+                    }
+                    type="checkbox"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-zinc-950 dark:text-zinc-50">
+                        {server.name}
+                      </span>
+                      <span
+                        className={`rounded-sm px-2 py-1 text-xs ${
+                          server.lastValidationStatus === "success"
+                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                            : server.lastValidationStatus === "error"
+                              ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300"
+                              : "bg-zinc-100 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300"
+                        }`}
+                      >
+                        {server.lastValidationStatus === "success"
+                          ? "连接正常"
+                          : server.lastValidationStatus === "error"
+                            ? "最近校验失败"
+                            : "未校验"}
+                      </span>
+                    </span>
+                    <span className="mt-1 block break-all font-mono text-xs text-zinc-500">
+                      {server.serverUrl}
+                    </span>
+                    {server.description ? (
+                      <span className="mt-2 block leading-6 text-zinc-500">
+                        {server.description}
+                      </span>
+                    ) : null}
+                    {server.lastValidationError ? (
+                      <span className="mt-2 block text-xs leading-5 text-red-600 dark:text-red-400">
+                        {server.lastValidationError}
+                      </span>
+                    ) : null}
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
         </section>
 
         <div className="grid gap-4 border-t border-zinc-200 pt-5 dark:border-zinc-800 md:grid-cols-3">

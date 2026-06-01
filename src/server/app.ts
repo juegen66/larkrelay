@@ -11,6 +11,7 @@ import {
 import { db } from "@/server/db";
 import {
   agentCapabilityGroups,
+  agentMcpServers,
   agentRoutes,
   userAgents,
 } from "@/server/db/schema";
@@ -30,6 +31,15 @@ import {
   toPublicFeishuUserToken,
   verifyFeishuOauthState,
 } from "@/server/feishu/oauth";
+import {
+  createUserMcpServer,
+  deleteUserMcpServer,
+  listInstalledMcpServerIdsByAgent,
+  listUserMcpServers,
+  replaceAgentMcpServers,
+  updateUserMcpServer,
+  validateUserMcpServer,
+} from "@/server/mcp";
 
 const app = new Hono().basePath("/api");
 
@@ -65,8 +75,44 @@ const userAgentInputSchema = z.object({
       (groups) => groups.every(isCapabilityGroupKey),
       "包含不支持的能力组",
     ),
+  installedMcpServerIds: z
+    .array(z.number().int().positive())
+    .default([])
+    .transform((ids) => [...new Set(ids)]),
   routes: z.array(agentRouteInputSchema).default([]),
 });
+
+const mcpCustomHeadersSchema = z.record(z.string(), z.string()).default({});
+
+const mcpServerInputSchema = z
+  .object({
+    name: z.string().trim().min(1, "MCP 名称不能为空").max(80),
+    description: z.string().trim().max(240).optional(),
+    serverUrl: z.url("MCP URL 不合法"),
+    authType: z.enum(["none", "bearer_token", "custom_headers"]),
+    bearerToken: z.string().trim().optional(),
+    customHeaders: mcpCustomHeadersSchema.optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (input.authType === "bearer_token" && !input.bearerToken?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Bearer Token 不能为空",
+        path: ["bearerToken"],
+      });
+    }
+
+    if (
+      input.authType === "custom_headers" &&
+      Object.keys(input.customHeaders ?? {}).length === 0
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "至少填写一个 Header",
+        path: ["customHeaders"],
+      });
+    }
+  });
 
 function isDuplicateFeishuAppIdError(message: string) {
   return (
@@ -119,12 +165,15 @@ async function listUserAgents(clerkId: string) {
     )
     .orderBy(agentCapabilityGroups.id);
 
+  const installedMcpServerIdsByAgent = await listInstalledMcpServerIdsByAgent(clerkId);
+
   return agents.map((agent) => ({
     ...agent,
     routes: routes.filter((route) => route.agentId === agent.id),
     capabilityGroups: capabilityGroups
       .filter((group) => group.agentId === agent.id)
       .map((group) => group.groupKey),
+    installedMcpServerIds: installedMcpServerIdsByAgent[agent.id] ?? [],
   }));
 }
 
@@ -379,6 +428,7 @@ app.get("/agents", async (c) => {
     return c.json({
       agents: await listUserAgents(clerkId),
       capabilityGroups: getPublicCapabilityGroups(),
+      mcpServers: await listUserMcpServers(clerkId),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "unauthorized";
@@ -412,11 +462,13 @@ app.post("/agents", async (c) => {
       agent.id,
       body.capabilityGroups,
     );
+    await replaceAgentMcpServers(clerkId, agent.id, body.installedMcpServerIds);
 
     return c.json(
       {
         agents: await listUserAgents(clerkId),
         capabilityGroups: getPublicCapabilityGroups(),
+        mcpServers: await listUserMcpServers(clerkId),
       },
       201,
     );
@@ -469,10 +521,12 @@ app.put("/agents/:id", async (c) => {
       agent.id,
       body.capabilityGroups,
     );
+    await replaceAgentMcpServers(clerkId, agent.id, body.installedMcpServerIds);
 
     return c.json({
       agents: await listUserAgents(clerkId),
       capabilityGroups: getPublicCapabilityGroups(),
+      mcpServers: await listUserMcpServers(clerkId),
     });
   } catch (error) {
     if (error instanceof z.ZodError) {
@@ -511,15 +565,125 @@ app.delete("/agents/:id", async (c) => {
           eq(agentCapabilityGroups.clerkId, clerkId),
         ),
       );
+    await db
+      .update(agentMcpServers)
+      .set({ isActive: false, updatedAt: sql`now()` })
+      .where(and(eq(agentMcpServers.agentId, id), eq(agentMcpServers.clerkId, clerkId)));
 
     return c.json({
       agents: await listUserAgents(clerkId),
       capabilityGroups: getPublicCapabilityGroups(),
+      mcpServers: await listUserMcpServers(clerkId),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "delete failed";
     const status = message === "unauthorized" ? 401 : 500;
     return c.json({ error: status === 401 ? "请先登录" : message }, status);
+  }
+});
+
+app.get("/mcp/servers", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    return c.json({
+      mcpServers: await listUserMcpServers(clerkId),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "unauthorized";
+    const status = message === "unauthorized" ? 401 : 500;
+    return c.json({ error: status === 401 ? "请先登录" : message }, status);
+  }
+});
+
+app.post("/mcp/servers", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    const body = mcpServerInputSchema.parse(await c.req.json());
+    await createUserMcpServer(clerkId, body);
+
+    return c.json(
+      {
+        mcpServers: await listUserMcpServers(clerkId),
+      },
+      201,
+    );
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);
+    }
+
+    const message = error instanceof Error ? error.message : "create failed";
+    const status = message === "unauthorized" ? 401 : 500;
+    return c.json({ error: status === 401 ? "请先登录" : message }, status);
+  }
+});
+
+app.put("/mcp/servers/:id", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    const id = parseNumericId(c.req.param("id"));
+    const body = mcpServerInputSchema.parse(await c.req.json());
+    const server = await updateUserMcpServer(clerkId, id, body);
+
+    if (!server) {
+      return c.json({ error: "mcp server not found" }, 404);
+    }
+
+    return c.json({
+      mcpServers: await listUserMcpServers(clerkId),
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);
+    }
+
+    const message = error instanceof Error ? error.message : "update failed";
+    const status = message === "unauthorized" ? 401 : 500;
+    return c.json({ error: status === 401 ? "请先登录" : message }, status);
+  }
+});
+
+app.delete("/mcp/servers/:id", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    const id = parseNumericId(c.req.param("id"));
+    await deleteUserMcpServer(clerkId, id);
+
+    return c.json({
+      mcpServers: await listUserMcpServers(clerkId),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "delete failed";
+    const status = message === "unauthorized" ? 401 : 500;
+    return c.json({ error: status === 401 ? "请先登录" : message }, status);
+  }
+});
+
+app.post("/mcp/servers/:id/validate", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    const id = parseNumericId(c.req.param("id"));
+    const result = await validateUserMcpServer(clerkId, id);
+
+    return c.json({
+      validation: result,
+      mcpServers: await listUserMcpServers(clerkId),
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "validate failed";
+    const status =
+      message === "unauthorized" ? 401 : message === "mcp server not found" ? 404 : 500;
+    return c.json(
+      {
+        error:
+          status === 401
+            ? "请先登录"
+            : status === 404
+              ? "MCP 连接不存在"
+              : message,
+      },
+      status,
+    );
   }
 });
 

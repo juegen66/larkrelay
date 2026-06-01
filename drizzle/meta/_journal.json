@@ -22,6 +22,20 @@
       "when": 1780288063868,
       "tag": "0003_early_reavers",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1780294561797,
+      "tag": "0004_majestic_deathstrike",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1780302600000,
+      "tag": "0005_mcp_installations",
+      "breakpoints": true
     }
   ]
 }
