@@ -1,0 +1,496 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
+
+type ScopeType = "command" | "chat" | "user" | "default";
+
+type AgentRoute = {
+  id: number;
+  agentId: number;
+  scopeType: ScopeType;
+  scopeValue: string;
+  priority: number;
+};
+
+type UserAgent = {
+  id: number;
+  slug: string;
+  name: string;
+  description: string | null;
+  instructions: string;
+  routes: AgentRoute[];
+};
+
+type AgentsResponse = {
+  agents: UserAgent[];
+};
+
+type AgentForm = {
+  slug: string;
+  name: string;
+  description: string;
+  instructions: string;
+  command: string;
+  chatId: string;
+  userOpenId: string;
+  isDefault: boolean;
+};
+
+const emptyForm: AgentForm = {
+  slug: "",
+  name: "",
+  description: "",
+  instructions:
+    "你是一个飞书机器人助手。\n\n要求：\n- 用中文简洁回答\n- 不确定时直接说明\n- 不要编造事实",
+  command: "",
+  chatId: "",
+  userOpenId: "",
+  isDefault: false,
+};
+
+function getRouteValue(agent: UserAgent, scopeType: ScopeType) {
+  return agent.routes.find((route) => route.scopeType === scopeType)?.scopeValue ?? "";
+}
+
+function toForm(agent: UserAgent): AgentForm {
+  return {
+    slug: agent.slug,
+    name: agent.name,
+    description: agent.description ?? "",
+    instructions: agent.instructions,
+    command: getRouteValue(agent, "command"),
+    chatId: getRouteValue(agent, "chat"),
+    userOpenId: getRouteValue(agent, "user"),
+    isDefault: agent.routes.some((route) => route.scopeType === "default"),
+  };
+}
+
+function buildRoutes(form: AgentForm) {
+  const routes: Array<{ scopeType: ScopeType; scopeValue: string; priority: number }> = [];
+
+  if (form.command.trim()) {
+    routes.push({
+      scopeType: "command",
+      scopeValue: form.command.trim().replace(/^\/+/, "").toLowerCase(),
+      priority: 10,
+    });
+  }
+
+  if (form.chatId.trim()) {
+    routes.push({ scopeType: "chat", scopeValue: form.chatId.trim(), priority: 20 });
+  }
+
+  if (form.userOpenId.trim()) {
+    routes.push({
+      scopeType: "user",
+      scopeValue: form.userOpenId.trim(),
+      priority: 30,
+    });
+  }
+
+  if (form.isDefault) {
+    routes.push({ scopeType: "default", scopeValue: "default", priority: 100 });
+  }
+
+  return routes;
+}
+
+function routeLabel(route: AgentRoute) {
+  const labels: Record<ScopeType, string> = {
+    command: "/命令",
+    chat: "群聊",
+    user: "用户",
+    default: "默认",
+  };
+
+  return `${labels[route.scopeType]} · ${route.scopeValue}`;
+}
+
+export function AgentManager() {
+  const [agents, setAgents] = useState<UserAgent[]>([]);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [form, setForm] = useState<AgentForm>(emptyForm);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const selectedAgent = useMemo(
+    () => agents.find((agent) => agent.id === selectedId) ?? null,
+    [agents, selectedId],
+  );
+
+  useEffect(() => {
+    let ignore = false;
+
+    async function loadAgents() {
+      try {
+        const response = await fetch("/api/agents");
+        const data = (await response.json()) as AgentsResponse | { error: string };
+
+        if (ignore) {
+          return;
+        }
+
+        if (!response.ok || "error" in data) {
+          setError("error" in data ? data.error : "读取 Agent 失败");
+          return;
+        }
+
+        setAgents(data.agents);
+        if (data.agents[0]) {
+          setSelectedId(data.agents[0].id);
+          setForm(toForm(data.agents[0]));
+        }
+      } catch {
+        if (!ignore) {
+          setError("读取 Agent 失败");
+        }
+      } finally {
+        if (!ignore) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    void loadAgents();
+
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  function startCreate() {
+    setSelectedId(null);
+    setForm(emptyForm);
+    setError(null);
+    setMessage(null);
+  }
+
+  function selectAgent(agent: UserAgent) {
+    setSelectedId(agent.id);
+    setForm(toForm(agent));
+    setError(null);
+    setMessage(null);
+  }
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setMessage(null);
+    setIsSaving(true);
+
+    const payload = {
+      slug: form.slug,
+      name: form.name,
+      description: form.description,
+      instructions: form.instructions,
+      routes: buildRoutes(form),
+    };
+
+    try {
+      const response = await fetch(
+        selectedAgent ? `/api/agents/${selectedAgent.id}` : "/api/agents",
+        {
+          method: selectedAgent ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
+      const data = (await response.json()) as AgentsResponse | { error: string };
+
+      if (!response.ok || "error" in data) {
+        setError("error" in data ? data.error : "保存失败");
+        return;
+      }
+
+      setAgents(data.agents);
+      const savedAgent =
+        data.agents.find((agent) => agent.slug === payload.slug) ?? data.agents[0] ?? null;
+      setSelectedId(savedAgent?.id ?? null);
+      setForm(savedAgent ? toForm(savedAgent) : emptyForm);
+      setMessage(selectedAgent ? "Agent 已更新" : "Agent 已创建");
+    } catch {
+      setError("保存失败，请稍后重试");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function deleteSelectedAgent() {
+    if (!selectedAgent) {
+      return;
+    }
+
+    setError(null);
+    setMessage(null);
+    setIsSaving(true);
+
+    try {
+      const response = await fetch(`/api/agents/${selectedAgent.id}`, {
+        method: "DELETE",
+      });
+      const data = (await response.json()) as AgentsResponse | { error: string };
+
+      if (!response.ok || "error" in data) {
+        setError("error" in data ? data.error : "删除失败");
+        return;
+      }
+
+      setAgents(data.agents);
+      const nextAgent = data.agents[0] ?? null;
+      setSelectedId(nextAgent?.id ?? null);
+      setForm(nextAgent ? toForm(nextAgent) : emptyForm);
+      setMessage("Agent 已删除");
+    } catch {
+      setError("删除失败，请稍后重试");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <main className="mx-auto grid w-full max-w-7xl gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
+      <aside className="flex min-h-[calc(100vh-9rem)] flex-col border-r border-zinc-200 pr-0 dark:border-zinc-800 lg:pr-6">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-medium text-zinc-500">Agent Studio</p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
+              自定义 Agent
+            </h1>
+          </div>
+          <button
+            className="h-10 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900"
+            onClick={startCreate}
+            type="button"
+          >
+            新建
+          </button>
+        </div>
+
+        <div className="mt-6 flex flex-col gap-3">
+          {isLoading ? (
+            <p className="rounded-md border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950">
+              加载中...
+            </p>
+          ) : agents.length === 0 ? (
+            <p className="rounded-md border border-dashed border-zinc-300 px-4 py-6 text-sm leading-6 text-zinc-500 dark:border-zinc-700">
+              还没有 Agent
+            </p>
+          ) : (
+            agents.map((agent) => (
+              <button
+                key={agent.id}
+                className={`rounded-md border p-4 text-left transition-colors ${
+                  selectedId === agent.id
+                    ? "border-zinc-900 bg-white shadow-sm dark:border-zinc-200 dark:bg-zinc-950"
+                    : "border-zinc-200 bg-transparent hover:bg-white dark:border-zinc-800 dark:hover:bg-zinc-950"
+                }`}
+                onClick={() => selectAgent(agent)}
+                type="button"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-medium text-zinc-950 dark:text-zinc-50">
+                      {agent.name}
+                    </p>
+                    <p className="mt-1 font-mono text-xs text-zinc-500">
+                      /{agent.slug}
+                    </p>
+                  </div>
+                  <span className="rounded-sm bg-zinc-100 px-2 py-1 text-xs text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300">
+                    {agent.routes.length}
+                  </span>
+                </div>
+                {agent.description ? (
+                  <p className="mt-3 line-clamp-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
+                    {agent.description}
+                  </p>
+                ) : null}
+                {agent.routes.length > 0 ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {agent.routes.map((route) => (
+                      <span
+                        key={route.id}
+                        className="rounded-sm bg-zinc-100 px-2 py-1 text-xs text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300"
+                      >
+                        {routeLabel(route)}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </button>
+            ))
+          )}
+        </div>
+      </aside>
+
+      <form
+        className="grid gap-5 rounded-lg border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950 sm:p-6"
+        onSubmit={onSubmit}
+      >
+        <div className="flex flex-col gap-2 border-b border-zinc-200 pb-5 dark:border-zinc-800 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-sm font-medium text-zinc-500">
+              {selectedAgent ? "编辑" : "新建"}
+            </p>
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
+              {selectedAgent?.name ?? "Agent 配置"}
+            </h2>
+          </div>
+          {selectedAgent ? (
+            <button
+              className="h-10 rounded-md border border-red-200 px-4 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
+              disabled={isSaving}
+              onClick={deleteSelectedAgent}
+              type="button"
+            >
+              删除
+            </button>
+          ) : null}
+        </div>
+
+        <div className="grid gap-4 md:grid-cols-2">
+          <label className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+              名称
+            </span>
+            <input
+              className="h-11 rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              onChange={(event) =>
+                setForm((current) => ({ ...current, name: event.target.value }))
+              }
+              required
+              value={form.name}
+            />
+          </label>
+
+          <label className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+              Slug
+            </span>
+            <input
+              className="h-11 rounded-md border border-zinc-300 bg-white px-3 font-mono text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              onChange={(event) =>
+                setForm((current) => ({ ...current, slug: event.target.value }))
+              }
+              placeholder="sales"
+              required
+              value={form.slug}
+            />
+          </label>
+        </div>
+
+        <label className="flex flex-col gap-2">
+          <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+            描述
+          </span>
+          <input
+            className="h-11 rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+            onChange={(event) =>
+              setForm((current) => ({ ...current, description: event.target.value }))
+            }
+            value={form.description}
+          />
+        </label>
+
+        <label className="flex flex-col gap-2">
+          <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+            System Instructions
+          </span>
+          <textarea
+            className="min-h-56 resize-y rounded-md border border-zinc-300 bg-white px-3 py-3 text-sm leading-6 text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+            onChange={(event) =>
+              setForm((current) => ({
+                ...current,
+                instructions: event.target.value,
+              }))
+            }
+            required
+            value={form.instructions}
+          />
+        </label>
+
+        <div className="grid gap-4 border-t border-zinc-200 pt-5 dark:border-zinc-800 md:grid-cols-3">
+          <label className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+              /命令
+            </span>
+            <input
+              className="h-11 rounded-md border border-zinc-300 bg-white px-3 font-mono text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              onChange={(event) =>
+                setForm((current) => ({ ...current, command: event.target.value }))
+              }
+              placeholder="sales"
+              value={form.command}
+            />
+          </label>
+
+          <label className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+              群 Chat ID
+            </span>
+            <input
+              className="h-11 rounded-md border border-zinc-300 bg-white px-3 font-mono text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              onChange={(event) =>
+                setForm((current) => ({ ...current, chatId: event.target.value }))
+              }
+              placeholder="oc_xxx"
+              value={form.chatId}
+            />
+          </label>
+
+          <label className="flex flex-col gap-2">
+            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+              用户 Open ID
+            </span>
+            <input
+              className="h-11 rounded-md border border-zinc-300 bg-white px-3 font-mono text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  userOpenId: event.target.value,
+                }))
+              }
+              placeholder="ou_xxx"
+              value={form.userOpenId}
+            />
+          </label>
+        </div>
+
+        <label className="flex w-fit items-center gap-3 rounded-md border border-zinc-200 px-3 py-2 text-sm text-zinc-800 dark:border-zinc-800 dark:text-zinc-200">
+          <input
+            checked={form.isDefault}
+            className="size-4 accent-zinc-900"
+            onChange={(event) =>
+              setForm((current) => ({ ...current, isDefault: event.target.checked }))
+            }
+            type="checkbox"
+          />
+          默认 Agent
+        </label>
+
+        {error ? <p className="text-sm text-red-600">{error}</p> : null}
+        {message ? <p className="text-sm text-emerald-700">{message}</p> : null}
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
+          <button
+            className="h-11 rounded-md border border-zinc-300 px-5 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
+            onClick={startCreate}
+            type="button"
+          >
+            清空
+          </button>
+          <button
+            className="h-11 rounded-md bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-400 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
+            disabled={isSaving}
+            type="submit"
+          >
+            {isSaving ? "保存中..." : selectedAgent ? "保存修改" : "创建 Agent"}
+          </button>
+        </div>
+      </form>
+    </main>
+  );
+}

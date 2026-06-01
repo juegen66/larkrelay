@@ -20,6 +20,7 @@ export type FeishuMessage = {
   message_id: string;
   message_type: string;
   mentions?: Array<{
+    key?: string;
     mentioned_type?: string;
     name?: string;
   }>;
@@ -29,6 +30,11 @@ export type FeishuMessageReceiveEvent = {
   message: FeishuMessage;
   sender: {
     sender_type: "user" | "app";
+    sender_id?: {
+      open_id?: string;
+      union_id?: string;
+      user_id?: string;
+    };
   };
 };
 

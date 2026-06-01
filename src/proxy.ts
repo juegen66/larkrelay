@@ -5,7 +5,7 @@ const isPublicRoute = createRouteMatcher([
   "/sign-in(.*)",
   "/sign-up(.*)",
   "/api/health(.*)",
-  "/api/feishu(.*)",
+  "/api/feishu/events(.*)",
 ]);
 
 export default clerkMiddleware(async (auth, req) => {

@@ -1,13 +1,13 @@
 import { handleMessageReceive } from "./handlers/message-receive";
+import {
+  getFeishuCredentialByAppId,
+  type FeishuAppCredential,
+} from "./credentials";
 import type {
   FeishuEventPayload,
   FeishuMessageReceiveEvent,
   UrlVerificationPayload,
 } from "./types";
-
-function getVerificationToken() {
-  return process.env.FEISHU_VERIFICATION_TOKEN ?? "";
-}
 
 function parsePayload(raw: unknown): FeishuEventPayload {
   if (typeof raw !== "object" || raw === null) {
@@ -25,12 +25,11 @@ function parsePayload(raw: unknown): FeishuEventPayload {
   return body as FeishuEventPayload;
 }
 
-function assertVerificationToken(token: string | undefined) {
-  const expected = getVerificationToken();
-  if (!expected) {
-    throw new Error("FEISHU_VERIFICATION_TOKEN is not configured");
-  }
-  if (token !== expected) {
+function assertVerificationToken(
+  token: string | undefined,
+  credential: FeishuAppCredential,
+) {
+  if (token !== credential.verificationToken) {
     throw new Error("verification token mismatch");
   }
 }
@@ -52,7 +51,29 @@ function isMessageReceiveEvent(
   );
 }
 
-function dispatchFeishuEvent(payload: FeishuEventPayload) {
+function getAppId(payload: FeishuEventPayload, appIdHint?: string) {
+  return payload.header?.app_id ?? appIdHint;
+}
+
+async function getCredential(payload: FeishuEventPayload, appIdHint?: string) {
+  const appId = getAppId(payload, appIdHint);
+
+  if (!appId) {
+    throw new Error("missing Feishu app id");
+  }
+
+  const credential = await getFeishuCredentialByAppId(appId);
+  if (!credential) {
+    throw new Error("Feishu app credentials not found");
+  }
+
+  return credential;
+}
+
+function dispatchFeishuEvent(
+  payload: FeishuEventPayload,
+  credential: FeishuAppCredential,
+) {
   const eventType = payload.header?.event_type;
 
   switch (eventType) {
@@ -62,7 +83,11 @@ function dispatchFeishuEvent(payload: FeishuEventPayload) {
         return;
       }
 
-      void handleMessageReceive(payload.event).catch((error) => {
+      void handleMessageReceive(
+        payload.event,
+        credential.appId,
+        credential.clerkId,
+      ).catch((error) => {
         const message =
           error instanceof Error ? error.message : "message handler failed";
         console.error("[feishu] message handler error:", message);
@@ -77,19 +102,23 @@ function dispatchFeishuEvent(payload: FeishuEventPayload) {
   }
 }
 
-export function handleFeishuEventRequest(raw: unknown) {
+export async function handleFeishuEventRequest(
+  raw: unknown,
+  appIdHint?: string,
+) {
   const payload = parsePayload(raw);
+  const credential = await getCredential(payload, appIdHint);
 
   if (isUrlVerification(payload)) {
-    assertVerificationToken(payload.token);
+    assertVerificationToken(payload.token, credential);
     return { challenge: payload.challenge };
   }
 
   const token = payload.header?.token ?? payload.token;
-  assertVerificationToken(token);
+  assertVerificationToken(token, credential);
 
   console.info("[feishu] event received", JSON.stringify(payload, null, 2));
-  dispatchFeishuEvent(payload);
+  dispatchFeishuEvent(payload, credential);
 
   return { ok: true };
 }

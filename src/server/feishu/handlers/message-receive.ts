@@ -1,4 +1,4 @@
-import { mastra } from "@/mastra";
+import { resolveFeishuAgentRoute } from "@/server/agents/feishu-agent-router";
 
 import { replyTextMessage } from "../client";
 import type { FeishuMessageReceiveEvent } from "../types";
@@ -18,7 +18,23 @@ function isBotMentioned(event: FeishuMessageReceiveEvent) {
   );
 }
 
-export async function handleMessageReceive(event: FeishuMessageReceiveEvent) {
+function stripMentionKeys(text: string, event: FeishuMessageReceiveEvent) {
+  return (
+    event.message.mentions?.reduce((current, mention) => {
+      if (!mention.key) {
+        return current;
+      }
+
+      return current.replaceAll(mention.key, "");
+    }, text) ?? text
+  ).trim();
+}
+
+export async function handleMessageReceive(
+  event: FeishuMessageReceiveEvent,
+  appId: string,
+  clerkId: string,
+) {
   const { message, sender } = event;
 
   if (sender.sender_type === "app") {
@@ -35,7 +51,8 @@ export async function handleMessageReceive(event: FeishuMessageReceiveEvent) {
     return;
   }
 
-  const text = parseTextContent(message.content);
+  const rawText = parseTextContent(message.content);
+  const text = rawText ? stripMentionKeys(rawText, event) : null;
   if (!text) {
     console.info("[feishu] skip message with empty text content");
     return;
@@ -47,13 +64,20 @@ export async function handleMessageReceive(event: FeishuMessageReceiveEvent) {
     text,
   });
 
-  const agent = mastra.getAgent("messageAgent");
-  const result = await agent.generate(text);
+  const route = await resolveFeishuAgentRoute({
+    clerkId,
+    chatId: message.chat_id,
+    userOpenId: sender.sender_id?.open_id,
+    text,
+  });
+  const result = await route.agent.generate(route.inputText);
 
   console.info("[feishu] agent reply", {
     messageId: message.message_id,
+    routeSource: route.source,
+    agentSlug: route.userAgent?.slug,
     text: result.text,
   });
 
-  await replyTextMessage(message.message_id, result.text);
+  await replyTextMessage(appId, message.message_id, result.text);
 }

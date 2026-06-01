@@ -1,3 +1,5 @@
+import { getFeishuCredentialByAppId } from "./credentials";
+
 const FEISHU_BASE = "https://open.feishu.cn/open-apis";
 
 type FeishuApiResponse<T = unknown> = {
@@ -10,31 +12,32 @@ type TenantAccessTokenResponse = FeishuApiResponse<{
   expire: number;
 }>;
 
-let cachedToken: { token: string; expiresAt: number } | null = null;
+const cachedTokens = new Map<string, { token: string; expiresAt: number }>();
 
-function getAppCredentials() {
-  const appId = process.env.FEISHU_APP_ID;
-  const appSecret = process.env.FEISHU_APP_SECRET;
-
-  if (!appId || !appSecret) {
-    throw new Error("FEISHU_APP_ID or FEISHU_APP_SECRET is not configured");
-  }
-
-  return { appId, appSecret };
+export function clearTenantAccessToken(appId: string) {
+  cachedTokens.delete(appId);
 }
 
-export async function getTenantAccessToken() {
+export async function getTenantAccessToken(appId: string) {
+  const cachedToken = cachedTokens.get(appId);
   if (cachedToken && Date.now() < cachedToken.expiresAt) {
     return cachedToken.token;
   }
 
-  const { appId, appSecret } = getAppCredentials();
+  const credential = await getFeishuCredentialByAppId(appId);
+  if (!credential) {
+    throw new Error("Feishu app credentials not found");
+  }
+
   const response = await fetch(
     `${FEISHU_BASE}/auth/v3/tenant_access_token/internal`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ app_id: appId, app_secret: appSecret }),
+      body: JSON.stringify({
+        app_id: credential.appId,
+        app_secret: credential.appSecret,
+      }),
     },
   );
 
@@ -43,16 +46,21 @@ export async function getTenantAccessToken() {
     throw new Error(`failed to get tenant access token: ${data.msg}`);
   }
 
-  cachedToken = {
+  const nextCachedToken = {
     token: data.tenant_access_token,
     expiresAt: Date.now() + (data.expire - 60) * 1000,
   };
+  cachedTokens.set(appId, nextCachedToken);
 
-  return cachedToken.token;
+  return nextCachedToken.token;
 }
 
-export async function replyTextMessage(messageId: string, text: string) {
-  const token = await getTenantAccessToken();
+export async function replyTextMessage(
+  appId: string,
+  messageId: string,
+  text: string,
+) {
+  const token = await getTenantAccessToken(appId);
   const response = await fetch(
     `${FEISHU_BASE}/im/v1/messages/${messageId}/reply`,
     {
