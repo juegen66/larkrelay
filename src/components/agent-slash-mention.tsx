@@ -113,8 +113,6 @@ export function AgentSlashMentionField({
   const [mentionIndex, setMentionIndex] = useState(0);
   const [menuPosition, setMenuPosition] = useState<MenuPosition | null>(null);
 
-  mentionRef.current = mention;
-
   const mentionOptions = useMemo(() => {
     if (!mention) {
       return [];
@@ -134,12 +132,21 @@ export function AgentSlashMentionField({
       .slice(0, 8);
   }, [agents, excludeAgentId, mention]);
 
+  const activeMentionIndex =
+    mentionOptions.length > 0
+      ? Math.min(mentionIndex, mentionOptions.length - 1)
+      : 0;
+
   const { validSlugs, excludedSlug } = useMemo(
     () => buildAgentSlugSet(agents, excludeAgentId),
     [agents, excludeAgentId],
   );
 
   const highlightReferences = insertFormat === "reference";
+
+  useEffect(() => {
+    mentionRef.current = mention;
+  }, [mention]);
 
   const syncHighlightScroll = useCallback(() => {
     const textarea = textareaRef.current;
@@ -198,12 +205,6 @@ export function AgentSlashMentionField({
     window.addEventListener("resize", updatePosition);
     return () => window.removeEventListener("resize", updatePosition);
   }, [mention, syncMention]);
-
-  useEffect(() => {
-    if (mentionIndex >= mentionOptions.length && mentionOptions.length > 0) {
-      setMentionIndex(0);
-    }
-  }, [mentionIndex, mentionOptions.length]);
 
   useEffect(() => {
     syncHighlightScroll();
@@ -281,7 +282,7 @@ export function AgentSlashMentionField({
 
         if (event.key === "Enter" || event.key === "Tab") {
           event.preventDefault();
-          insertMention(mentionOptions[mentionIndex] ?? mentionOptions[0]);
+          insertMention(mentionOptions[activeMentionIndex] ?? mentionOptions[0]);
           return;
         }
       }
@@ -407,7 +408,7 @@ export function AgentSlashMentionField({
                 <button
                   className={cn(
                     "flex w-full items-start justify-between gap-3 px-4 py-3 text-left text-sm transition-colors",
-                    index === mentionIndex
+                    index === activeMentionIndex
                       ? "bg-zinc-100 dark:bg-zinc-900"
                       : "hover:bg-zinc-50 dark:hover:bg-zinc-900",
                   )}

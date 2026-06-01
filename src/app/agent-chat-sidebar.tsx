@@ -8,8 +8,6 @@ import {
 } from "ai";
 import {
   BotIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   CheckIcon,
   MessageCircleIcon,
   XIcon,
@@ -105,8 +103,8 @@ function ToolCard({
   children: ReactNode;
 }) {
   return (
-    <div className="mt-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm text-black dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50">
-      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
+    <div className="mt-3 rounded-2xl border border-border bg-background/90 p-3 text-sm text-foreground">
+      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         {title}
       </div>
       {children}
@@ -120,27 +118,27 @@ function AgentSummary({ value }: { value: unknown }) {
   return (
     <dl className="space-y-1">
       <div>
-        <dt className="inline font-medium text-zinc-950 dark:text-zinc-50">
+        <dt className="inline font-medium text-foreground">
           名称：
         </dt>
         <dd className="inline">{agent.name ?? "未命名"}</dd>
       </div>
       <div>
-        <dt className="inline font-medium text-zinc-950 dark:text-zinc-50">
+        <dt className="inline font-medium text-foreground">
           slug：
         </dt>
         <dd className="inline font-mono">{agent.slug ?? "-"}</dd>
       </div>
       {agent.description ? (
         <div>
-          <dt className="inline font-medium text-zinc-950 dark:text-zinc-50">
+          <dt className="inline font-medium text-foreground">
             描述：
           </dt>
           <dd className="inline">{agent.description}</dd>
         </div>
       ) : null}
       <div>
-        <dt className="inline font-medium text-zinc-950 dark:text-zinc-50">
+        <dt className="inline font-medium text-foreground">
           能力：
         </dt>
         <dd className="inline">
@@ -150,7 +148,7 @@ function AgentSummary({ value }: { value: unknown }) {
         </dd>
       </div>
       <div>
-        <dt className="inline font-medium text-zinc-950 dark:text-zinc-50">
+        <dt className="inline font-medium text-foreground">
           MCP：
         </dt>
         <dd className="inline">
@@ -217,14 +215,14 @@ function AgentChangeSummary({ value }: { value: unknown }) {
   }
 
   if (entries.length === 0) {
-    return <p className="text-zinc-600 dark:text-zinc-400">无具体变更字段</p>;
+    return <p className="text-muted-foreground">无具体变更字段</p>;
   }
 
   return (
     <dl className="space-y-1">
       {entries.map((entry) => (
         <div key={entry.label}>
-          <dt className="inline font-medium text-zinc-950 dark:text-zinc-50">
+          <dt className="inline font-medium text-foreground">
             {entry.label}：
           </dt>
           <dd className="inline">{entry.content}</dd>
@@ -240,14 +238,14 @@ function WorkspaceSummary({ value }: { value: unknown }) {
   return (
     <div className="space-y-3">
       <div>
-        <div className="font-medium text-zinc-950 dark:text-zinc-50">
+        <div className="font-medium text-foreground">
           Agents
         </div>
         <ul className="mt-1 space-y-1">
           {(workspace.agents ?? []).slice(0, 6).map((agent) => (
             <li key={agent.id}>
               <span className="font-medium">{agent.name}</span>{" "}
-              <span className="font-mono text-xs text-zinc-500">
+              <span className="font-mono text-xs text-muted-foreground">
                 /{agent.slug}
               </span>
             </li>
@@ -256,7 +254,7 @@ function WorkspaceSummary({ value }: { value: unknown }) {
         </ul>
       </div>
       <div>
-        <div className="font-medium text-zinc-950 dark:text-zinc-50">能力组</div>
+        <div className="font-medium text-foreground">能力组</div>
         <p className="mt-1">
           {workspace.capabilityGroups?.length
             ? workspace.capabilityGroups
@@ -266,7 +264,7 @@ function WorkspaceSummary({ value }: { value: unknown }) {
         </p>
       </div>
       <div>
-        <div className="font-medium text-zinc-950 dark:text-zinc-50">MCP</div>
+        <div className="font-medium text-foreground">MCP</div>
         <p className="mt-1">
           {workspace.mcpServers?.length
             ? workspace.mcpServers
@@ -474,7 +472,7 @@ function ToolPart({
 }
 
 export function AgentChatSidebar() {
-  const [isOpen, setIsOpen] = useState(true);
+  const [isOpen, setIsOpen] = useState(false);
   const {
     messages,
     sendMessage,
@@ -491,61 +489,60 @@ export function AgentChatSidebar() {
   });
   const isBusy = status === "submitted" || status === "streaming";
 
+  useEffect(() => {
+    const handleOpen = () => setIsOpen(true);
+    window.addEventListener("xingyun:open-agent-chat", handleOpen);
+    return () => {
+      window.removeEventListener("xingyun:open-agent-chat", handleOpen);
+    };
+  }, []);
+
   return (
     <Show when="signed-in">
       <Button
-        aria-label="打开 Agent 对话"
+        aria-label="打开 Workspace Assistant"
         className={[
-          "fixed right-5 bottom-5 z-40 size-12 rounded-full shadow-lg transition-opacity md:hidden",
+          "fixed right-5 bottom-5 z-40 size-12 rounded-full border border-[color:var(--border-strong)] bg-[color:var(--panel)] text-foreground shadow-[0_14px_32px_rgba(40,34,26,0.16)] transition-opacity",
           isOpen ? "pointer-events-none opacity-0" : "opacity-100",
         ].join(" ")}
         onClick={() => setIsOpen(true)}
         size="icon-lg"
         type="button"
+        variant="outline"
       >
         <MessageCircleIcon className="size-5" />
       </Button>
 
+      <div
+        className={[
+          "fixed inset-0 z-50 bg-[rgba(31,27,21,0.2)] backdrop-blur-[2px] transition-opacity",
+          isOpen ? "opacity-100" : "pointer-events-none opacity-0",
+        ].join(" ")}
+        onClick={() => setIsOpen(false)}
+      />
+
       <aside
         className={[
-          "fixed top-0 right-0 z-40 flex h-dvh w-full max-w-[420px] flex-col border-l border-zinc-200 bg-white shadow-2xl transition-transform duration-300 dark:border-zinc-800 dark:bg-zinc-950",
-          "md:sticky md:top-0 md:z-0 md:h-[calc(100dvh-73px)] md:shrink-0 md:shadow-none",
+          "fixed right-0 top-0 z-50 flex h-dvh w-full max-w-[460px] flex-col border-l border-[color:var(--border-strong)] bg-[color:var(--panel)] shadow-[0_24px_60px_rgba(40,34,26,0.2)] transition-transform duration-300",
           isOpen ? "translate-x-0" : "translate-x-full",
-          isOpen ? "md:w-[420px]" : "md:w-0 md:border-l-0",
         ].join(" ")}
       >
-        <Button
-          aria-label={isOpen ? "收起 Agent 对话" : "展开 Agent 对话"}
-          className="absolute top-1/2 left-0 hidden size-8 -translate-x-full -translate-y-1/2 rounded-r-none border-r-0 bg-white shadow-md md:inline-flex dark:bg-zinc-950"
-          onClick={() => setIsOpen((current) => !current)}
-          size="icon"
-          type="button"
-          variant="outline"
-        >
-          {isOpen ? (
-            <ChevronRightIcon className="size-4" />
-          ) : (
-            <ChevronLeftIcon className="size-4" />
-          )}
-        </Button>
-
-        <header className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+        <header className="flex items-center justify-between border-b border-border px-5 py-4">
           <div className="flex items-center gap-3">
-            <span className="flex size-9 items-center justify-center rounded-full bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">
+            <span className="flex size-10 items-center justify-center rounded-2xl border border-[color:var(--border-strong)] bg-background text-foreground">
               <BotIcon className="size-4" />
             </span>
             <div>
-              <h2 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                Agent 对话
+              <h2 className="text-sm font-semibold text-foreground">
+                Workspace Assistant
               </h2>
-              <p className="text-xs text-zinc-500">
+              <p className="text-xs text-muted-foreground">
                 支持 /agent-slug 路由和 /agent-builder
               </p>
             </div>
           </div>
           <Button
-            aria-label="关闭 Agent 对话"
-            className="md:hidden"
+            aria-label="关闭 Workspace Assistant"
             onClick={() => setIsOpen(false)}
             size="icon-sm"
             type="button"
@@ -555,11 +552,11 @@ export function AgentChatSidebar() {
           </Button>
         </header>
 
-        <Conversation className="min-h-0 text-black dark:text-zinc-50">
-          <ConversationContent className="gap-5 px-4 py-5">
+        <Conversation className="min-h-0 text-foreground">
+          <ConversationContent className="gap-5 px-5 py-5">
             {messages.length === 0 ? (
               <ConversationEmptyState
-                className="[&_h3]:text-black [&_p]:text-zinc-700 dark:[&_h3]:text-zinc-50 dark:[&_p]:text-zinc-300 [&_svg]:text-zinc-600 dark:[&_svg]:text-zinc-400"
+                className="[&_h3]:text-foreground [&_p]:text-muted-foreground [&_svg]:text-muted-foreground"
                 description="输入问题开始对话，也可以用 /slug 指定某个自定义 Agent。"
                 icon={<BotIcon className="size-8" />}
                 title="和你的 Agent 对话"
@@ -570,9 +567,9 @@ export function AgentChatSidebar() {
 
                 return (
                   <Message from={message.role} key={message.id}>
-                    <MessageContent className="group-[.is-assistant]:text-black group-[.is-user]:text-black dark:group-[.is-assistant]:text-zinc-50 dark:group-[.is-user]:text-zinc-50">
+                    <MessageContent className="group-[.is-assistant]:text-foreground group-[.is-user]:text-foreground">
                       {text ? (
-                        <MessageResponse className="text-black dark:text-zinc-50 [&_*]:text-inherit">
+                        <MessageResponse className="text-foreground [&_*]:text-inherit">
                           {text}
                         </MessageResponse>
                       ) : null}
@@ -589,7 +586,7 @@ export function AgentChatSidebar() {
               })
             )}
             {error ? (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300">
+              <div className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                 {error.message || "Agent 对话失败"}
               </div>
             ) : null}
@@ -597,7 +594,7 @@ export function AgentChatSidebar() {
           <ConversationScrollButton />
         </Conversation>
 
-        <div className="shrink-0 border-t border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="shrink-0 border-t border-border bg-[color:var(--panel)] p-5">
           <AgentChatComposer
             disabled={isBusy}
             onStop={stop}

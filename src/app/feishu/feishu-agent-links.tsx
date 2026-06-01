@@ -6,6 +6,7 @@ import {
   MultiSelectDropdown,
   type MultiSelectOption,
 } from "@/components/multi-select-dropdown";
+import { WorkspacePanel, WorkspacePanelHeader } from "@/components/workspace-ui";
 
 type AgentSummary = {
   id: number;
@@ -126,37 +127,29 @@ export function FeishuAgentLinks() {
   }
 
   return (
-    <section className="w-full rounded-lg border border-zinc-200 bg-white p-6 text-left shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-      <div className="flex flex-col gap-2 border-b border-zinc-200 pb-5 dark:border-zinc-800">
-        <p className="text-sm font-medium text-zinc-500">Agent 关联</p>
-        <h2 className="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-          哪些 Agent 使用飞书能力
-        </h2>
-        <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-          在这里勾选 Agent，等同于在 Agent 编辑页开启对应的飞书能力组。
-        </p>
-      </div>
+    <WorkspacePanel className="w-full">
+      <WorkspacePanelHeader
+        description="在这里勾选 Agent，等同于在 Agent 编辑页开启对应的飞书能力组。"
+        eyebrow="Agent Capability Mapping"
+        title="哪些 Agent 使用飞书能力"
+      />
 
       {isLoading ? (
-        <p className="mt-5 text-sm text-zinc-500">正在加载 Agent 列表...</p>
+        <p className="mt-5 text-sm text-muted-foreground">正在加载 Agent 列表...</p>
       ) : agents.length === 0 ? (
-        <p className="mt-5 text-sm text-zinc-500">
+        <p className="mt-5 text-sm text-muted-foreground">
           还没有 Agent，请先在 Agent 页面创建一个。
         </p>
       ) : (
         <div className="mt-5 grid gap-5">
           {capabilityGroups.map((group) => (
             <div
-              className="grid gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-black"
+              className="grid gap-3 rounded-2xl border border-border bg-background p-4"
               key={group.key}
             >
               <div>
-                <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                  {group.name}
-                </h3>
-                <p className="mt-1 text-sm leading-6 text-zinc-500">
-                  {group.description}
-                </p>
+                <h3 className="text-sm font-semibold text-foreground">{group.name}</h3>
+                <p className="mt-1 text-sm leading-6 text-muted-foreground">{group.description}</p>
               </div>
               <MultiSelectDropdown
                 disabled={savingGroupKey === group.key}
@@ -180,6 +173,6 @@ export function FeishuAgentLinks() {
 
       {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
       {message ? <p className="mt-4 text-sm text-emerald-700">{message}</p> : null}
-    </section>
+    </WorkspacePanel>
   );
 }

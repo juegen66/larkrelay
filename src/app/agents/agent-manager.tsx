@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
+import { BotIcon, PlusIcon, RouteIcon, SparklesIcon } from "lucide-react";
 
 import { AgentInstructionsEditor } from "@/components/agent-instructions-editor";
 import {
@@ -10,10 +11,17 @@ import {
   ConfigGridAddCard,
   ConfigGridCard,
 } from "@/components/config-grid";
+import { Button } from "@/components/ui/button";
 import {
   MultiSelectDropdown,
   type MultiSelectOption,
 } from "@/components/multi-select-dropdown";
+import {
+  WorkspaceHero,
+  WorkspacePanel,
+  WorkspaceSection,
+  WorkspaceStat,
+} from "@/components/workspace-ui";
 import { subscribeAgentsChanged } from "@/lib/agents-sync";
 
 type ScopeType = "command" | "chat" | "user" | "default";
@@ -175,6 +183,19 @@ export function AgentManager() {
         badge: group.requiresFeishuUserAuth ? "需授权" : undefined,
       })),
     [capabilityGroups],
+  );
+
+  const agentMetrics = useMemo(
+    () => ({
+      total: agents.length,
+      defaults: agents.filter((agent) =>
+        agent.routes.some((route) => route.scopeType === "default"),
+      ).length,
+      routed: agents.filter((agent) =>
+        agent.routes.some((route) => route.scopeType !== "default"),
+      ).length,
+    }),
+    [agents],
   );
 
   useEffect(() => {
@@ -353,28 +374,73 @@ export function AgentManager() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-7xl">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-sm font-medium text-zinc-500">Agent Studio</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-            自定义 Agent
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-500">
-            选择卡片进入配置。列表仅展示名称与简介，详细能力在弹窗中编辑。
-          </p>
-        </div>
-        <button
-          className="h-10 shrink-0 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900"
-          onClick={openCreateEditor}
-          type="button"
-        >
-          新建 Agent
-        </button>
+    <div className="flex flex-col gap-8">
+      <WorkspaceHero
+        actions={
+          <>
+            <Button onClick={openCreateEditor} size="lg" type="button">
+              <PlusIcon className="size-4" />
+              新建 Agent
+            </Button>
+            <Link
+              className="inline-flex h-9 items-center rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+              href="/feishu"
+            >
+              先检查飞书授权
+            </Link>
+          </>
+        }
+        aside={
+          <div className="space-y-3">
+            {[
+              { label: "Prompt", value: "定义角色、边界与语气" },
+              { label: "Routing", value: "配置默认路由、/命令或用户绑定" },
+              { label: "Tools", value: "挂载飞书能力组与 MCP 外部工具" },
+            ].map((item) => (
+              <div className="rounded-2xl border border-border bg-background/80 px-4 py-3" key={item.label}>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                  {item.label}
+                </p>
+                <p className="mt-1 text-sm leading-6 text-foreground">{item.value}</p>
+              </div>
+            ))}
+          </div>
+        }
+        description="这里不是简单的 Agent 列表，而是一个工作台。你可以为每个 Agent 定义指令、路由、能力组和外部工具，并保持默认 Agent 与定向 Agent 的边界清晰。"
+        eyebrow="Agent Studio"
+        title="把 Agent 从零散配置，整理成可运营的控制面。"
+      />
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <WorkspaceStat
+          detail="当前账号下已创建的自定义 Agent 总数。"
+          label="Inventory"
+          value={String(agentMetrics.total)}
+        />
+        <WorkspaceStat
+          detail="承担兜底角色的默认 Agent 数量。"
+          label="Defaults"
+          value={String(agentMetrics.defaults)}
+        />
+        <WorkspaceStat
+          detail="已经配置过命令或用户路由的 Agent 数量。"
+          label="Routes"
+          value={String(agentMetrics.routed)}
+        />
       </div>
 
+      <WorkspaceSection
+        action={
+          <Button onClick={openCreateEditor} type="button" variant="outline">
+            新建 Agent
+          </Button>
+        }
+        description="卡片只展示决策所需摘要：名称、slug、状态和一段描述。编辑细节在抽屉弹窗里完成。"
+        title="Agent Inventory"
+      >
+
       {isLoading ? (
-        <p className="mt-8 rounded-xl border border-zinc-200 bg-white px-4 py-8 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950">
+        <p className="rounded-3xl border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
           加载中...
         </p>
       ) : (
@@ -398,6 +464,7 @@ export function AgentManager() {
           ))}
         </div>
       )}
+      </WorkspaceSection>
 
       <ConfigEditorDialog
         description={
@@ -419,7 +486,7 @@ export function AgentManager() {
           {selectedAgent ? (
             <div className="flex justify-end">
               <button
-                className="h-9 rounded-md border border-red-200 px-3 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
+                className="h-9 rounded-xl border border-red-200 px-3 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={isSaving}
                 onClick={deleteSelectedAgent}
                 type="button"
@@ -429,13 +496,35 @@ export function AgentManager() {
             </div>
           ) : null}
 
+        <WorkspacePanel className="grid gap-4 border-none bg-background/70 p-5 shadow-none md:grid-cols-3">
+          <div className="rounded-2xl border border-border bg-card p-4">
+            <BotIcon className="size-4 text-foreground" />
+            <p className="mt-3 text-sm font-semibold text-foreground">Identity</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              名称、slug 和描述定义这个 Agent 在工作区里的身份。
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-card p-4">
+            <RouteIcon className="size-4 text-foreground" />
+            <p className="mt-3 text-sm font-semibold text-foreground">Routing</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              通过默认路由、命令或用户 Open ID 把请求落到正确 Agent。
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-card p-4">
+            <SparklesIcon className="size-4 text-foreground" />
+            <p className="mt-3 text-sm font-semibold text-foreground">Capability</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              飞书能力组和 MCP 外部工具决定它实际能做什么。
+            </p>
+          </div>
+        </WorkspacePanel>
+
         <div className="grid gap-4 md:grid-cols-2">
           <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              名称
-            </span>
+            <span className="text-sm font-medium text-foreground">名称</span>
             <input
-              className="h-11 rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              className="h-11 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
               onChange={(event) =>
                 setForm((current) => ({ ...current, name: event.target.value }))
               }
@@ -445,11 +534,9 @@ export function AgentManager() {
           </label>
 
           <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              Slug
-            </span>
+            <span className="text-sm font-medium text-foreground">Slug</span>
             <input
-              className="h-11 rounded-md border border-zinc-300 bg-white px-3 font-mono text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              className="h-11 rounded-xl border border-border bg-background px-3 font-mono text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
               onChange={(event) =>
                 setForm((current) => ({ ...current, slug: event.target.value }))
               }
@@ -461,11 +548,9 @@ export function AgentManager() {
         </div>
 
         <label className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-            描述
-          </span>
+          <span className="text-sm font-medium text-foreground">描述</span>
           <input
-            className="h-11 rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+            className="h-11 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
             onChange={(event) =>
               setForm((current) => ({ ...current, description: event.target.value }))
             }
@@ -474,9 +559,7 @@ export function AgentManager() {
         </label>
 
         <label className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-            System Instructions
-          </span>
+          <span className="text-sm font-medium text-foreground">System Instructions</span>
           <AgentInstructionsEditor
             agents={agents}
             excludeAgentId={selectedId}
@@ -488,18 +571,18 @@ export function AgentManager() {
           />
         </label>
 
-        <section className="grid gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
+        <section className="grid gap-3 border-t border-border pt-5">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+              <h3 className="text-sm font-semibold text-foreground">
                 能力组
               </h3>
-              <p className="mt-1 text-sm leading-6 text-zinc-500">
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">
                 从列表中选择要挂载到当前 Agent 的内置能力。
               </p>
             </div>
             <Link
-              className="shrink-0 text-sm font-medium text-zinc-900 underline-offset-4 hover:underline dark:text-zinc-50"
+              className="shrink-0 text-sm font-medium text-foreground underline-offset-4 hover:underline"
               href="/feishu"
             >
               飞书授权
@@ -507,7 +590,7 @@ export function AgentManager() {
           </div>
 
           {capabilityGroups.length === 0 ? (
-            <p className="text-sm text-zinc-500">暂无可用能力组。</p>
+            <p className="text-sm text-muted-foreground">暂无可用能力组。</p>
           ) : (
             <MultiSelectDropdown
               emptyLabel="未启用能力"
@@ -525,18 +608,18 @@ export function AgentManager() {
           )}
         </section>
 
-        <section className="grid gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
+        <section className="grid gap-3 border-t border-border pt-5">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+              <h3 className="text-sm font-semibold text-foreground">
                 MCP 外部能力
               </h3>
-              <p className="mt-1 text-sm leading-6 text-zinc-500">
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">
                 从列表中选择要挂载到当前 Agent 的 MCP 连接。
               </p>
             </div>
             <Link
-              className="shrink-0 text-sm font-medium text-zinc-900 underline-offset-4 hover:underline dark:text-zinc-50"
+              className="shrink-0 text-sm font-medium text-foreground underline-offset-4 hover:underline"
               href="/mcp"
             >
               管理 MCP
@@ -544,7 +627,7 @@ export function AgentManager() {
           </div>
 
           {mcpServers.length === 0 ? (
-            <p className="text-sm text-zinc-500">
+            <p className="text-sm text-muted-foreground">
               还没有 MCP 连接，请先在 MCP 页面创建。
             </p>
           ) : (
@@ -564,13 +647,11 @@ export function AgentManager() {
           )}
         </section>
 
-        <div className="grid gap-4 border-t border-zinc-200 pt-5 dark:border-zinc-800 md:grid-cols-2">
+        <div className="grid gap-4 border-t border-border pt-5 md:grid-cols-2">
           <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              /命令
-            </span>
+            <span className="text-sm font-medium text-foreground">/命令</span>
             <input
-              className="h-11 rounded-md border border-zinc-300 bg-white px-3 font-mono text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              className="h-11 rounded-xl border border-border bg-background px-3 font-mono text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
               onChange={(event) =>
                 setForm((current) => ({ ...current, command: event.target.value }))
               }
@@ -580,11 +661,9 @@ export function AgentManager() {
           </label>
 
           <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              用户 Open ID
-            </span>
+            <span className="text-sm font-medium text-foreground">用户 Open ID</span>
             <input
-              className="h-11 rounded-md border border-zinc-300 bg-white px-3 font-mono text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              className="h-11 rounded-xl border border-border bg-background px-3 font-mono text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
               onChange={(event) =>
                 setForm((current) => ({
                   ...current,
@@ -597,10 +676,10 @@ export function AgentManager() {
           </label>
         </div>
 
-        <label className="flex w-fit items-center gap-3 rounded-md border border-zinc-200 px-3 py-2 text-sm text-zinc-800 dark:border-zinc-800 dark:text-zinc-200">
+        <label className="flex w-fit items-center gap-3 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground">
           <input
             checked={form.isDefault}
-            className="size-4 accent-zinc-900"
+            className="size-4 accent-[color:var(--primary)]"
             onChange={(event) =>
               setForm((current) => ({ ...current, isDefault: event.target.checked }))
             }
@@ -612,24 +691,16 @@ export function AgentManager() {
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
         {message ? <p className="text-sm text-emerald-700">{message}</p> : null}
 
-          <div className="flex flex-col gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800 sm:flex-row sm:justify-end">
-            <button
-              className="h-11 rounded-md border border-zinc-300 px-5 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
-              onClick={closeEditor}
-              type="button"
-            >
+          <div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:justify-end">
+            <Button onClick={closeEditor} type="button" variant="outline">
               取消
-            </button>
-            <button
-              className="h-11 rounded-md bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-400 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
-              disabled={isSaving}
-              type="submit"
-            >
+            </Button>
+            <Button disabled={isSaving} type="submit">
               {isSaving ? "保存中..." : selectedAgent ? "保存修改" : "创建 Agent"}
-            </button>
+            </Button>
           </div>
         </form>
       </ConfigEditorDialog>
-    </main>
+    </div>
   );
 }

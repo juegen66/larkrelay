@@ -79,7 +79,7 @@ export function AgentChatComposer({
 
   return (
     <form
-      className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-800 dark:bg-zinc-900"
+      className="rounded-[24px] border border-border bg-background/90 p-3"
       onSubmit={handleSubmit}
     >
       <AgentSlashMentionField
@@ -95,10 +95,10 @@ export function AgentChatComposer({
           }
         }}
         placeholder="输入消息，Enter 发送，Shift+Enter 换行"
-        textareaClassName="min-h-20 w-full resize-none rounded-xl border-0 bg-transparent px-1 py-1 text-sm leading-6 text-black outline-none dark:text-zinc-50"
+        textareaClassName="min-h-20 w-full resize-none rounded-xl border-0 bg-transparent px-1 py-1 text-sm leading-6 text-foreground outline-none"
         value={input}
       />
-      <div className="mt-2 flex justify-end border-t border-zinc-200 pt-2 dark:border-zinc-800">
+      <div className="mt-2 flex justify-end border-t border-border pt-2">
         <PromptInputSubmit onStop={onStop} status={status} />
       </div>
     </form>

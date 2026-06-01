@@ -112,13 +112,13 @@ export function MultiSelectDropdown<T extends string | number = number>({
                       <span className="flex items-center gap-2">
                         <span className="truncate font-medium">{option.label}</span>
                         {option.badge ? (
-                          <span className="shrink-0 rounded-sm bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300">
+                          <span className="shrink-0 rounded-full bg-[color:var(--header-pill)] px-1.5 py-0.5 text-[10px] text-muted-foreground">
                             {formatBadge(option.badge)}
                           </span>
                         ) : null}
                       </span>
                       {option.description ? (
-                        <span className="truncate text-xs text-zinc-500">
+                        <span className="truncate text-xs text-muted-foreground">
                           {option.description}
                         </span>
                       ) : null}
@@ -131,17 +131,17 @@ export function MultiSelectDropdown<T extends string | number = number>({
         </DropdownMenu>
 
         {selectedOptions.length === 0 ? (
-          <span className="text-sm text-zinc-500">{emptyLabel}</span>
+          <span className="text-sm text-muted-foreground">{emptyLabel}</span>
         ) : (
           selectedOptions.map((option) => (
             <span
-              className="inline-flex max-w-full items-center gap-1 rounded-full border border-zinc-200 bg-zinc-50 py-0.5 pr-1 pl-2.5 text-xs text-zinc-800 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+              className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-background py-0.5 pr-1 pl-2.5 text-xs text-foreground"
               key={String(option.id)}
             >
               <span className="truncate">{option.label}</span>
               <button
                 aria-label={`移除 ${option.label}`}
-                className="rounded-full p-0.5 text-zinc-500 transition-colors hover:bg-zinc-200 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-zinc-50"
+                className="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-[color:var(--header-pill)] hover:text-foreground"
                 disabled={disabled}
                 onClick={() => removeOption(option.id)}
                 type="button"

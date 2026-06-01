@@ -13,10 +13,10 @@ import {
 import { cn } from "@/lib/utils";
 
 const badgeStyles = {
-  default: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300",
-  success: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
-  warning: "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
-  error: "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300",
+  default: "bg-[color:var(--header-pill)] text-muted-foreground",
+  success: "bg-emerald-50 text-emerald-700",
+  warning: "bg-amber-50 text-amber-700",
+  error: "bg-red-50 text-red-700",
 } as const;
 
 type ConfigGridCardProps = {
@@ -42,12 +42,12 @@ export function ConfigGridCard({
 
   return (
     <button
-      className="group flex min-h-[168px] flex-col rounded-xl border border-zinc-200 bg-white p-5 text-left shadow-sm transition-all hover:border-zinc-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:bg-zinc-950 dark:hover:border-zinc-700 dark:focus-visible:ring-zinc-50/20"
+      className="group flex min-h-[212px] flex-col rounded-[24px] border border-border bg-card p-5 text-left shadow-[0_1px_0_rgba(36,30,24,0.03)] transition-all hover:border-[color:var(--border-strong)] hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)]/30"
       onClick={onClick}
       type="button"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-sm font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">
+        <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-border bg-background text-sm font-semibold text-foreground">
           {initial}
         </div>
         {badge ? (
@@ -63,20 +63,20 @@ export function ConfigGridCard({
       </div>
 
       <div className="mt-4 flex flex-1 flex-col">
-        <p className="font-semibold text-zinc-950 dark:text-zinc-50">{title}</p>
+        <p className="font-semibold text-foreground">{title}</p>
         {subtitle ? (
-          <p className="mt-1 font-mono text-xs text-zinc-500">{subtitle}</p>
+          <p className="mt-1 font-mono text-xs text-muted-foreground">{subtitle}</p>
         ) : null}
         {description ? (
-          <p className="mt-3 line-clamp-2 text-sm leading-6 text-zinc-500">
+          <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted-foreground">
             {description}
           </p>
         ) : (
-          <p className="mt-3 text-sm text-zinc-400">点击查看配置</p>
+          <p className="mt-3 text-sm text-muted-foreground">点击查看配置</p>
         )}
       </div>
 
-      <span className="mt-4 text-xs font-medium text-zinc-400 transition-colors group-hover:text-zinc-700 dark:group-hover:text-zinc-300">
+      <span className="mt-4 text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
         打开配置
       </span>
     </button>
@@ -91,11 +91,11 @@ type ConfigGridAddCardProps = {
 export function ConfigGridAddCard({ label, onClick }: ConfigGridAddCardProps) {
   return (
     <button
-      className="flex min-h-[168px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-zinc-300 bg-zinc-50/80 p-5 text-zinc-500 transition-colors hover:border-zinc-400 hover:bg-white hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-700 dark:bg-zinc-900/40 dark:hover:border-zinc-600 dark:hover:bg-zinc-950 dark:hover:text-zinc-200"
+      className="flex min-h-[212px] flex-col items-center justify-center gap-3 rounded-[24px] border border-dashed border-[color:var(--border-strong)] bg-[color:var(--panel)]/70 p-5 text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)]/30"
       onClick={onClick}
       type="button"
     >
-      <span className="flex size-10 items-center justify-center rounded-lg border border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-950">
+      <span className="flex size-11 items-center justify-center rounded-2xl border border-border bg-background">
         <Plus className="size-5" />
       </span>
       <span className="text-sm font-medium">{label}</span>
@@ -120,8 +120,8 @@ export function ConfigEditorDialog({
 }: ConfigEditorDialogProps) {
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="flex max-h-[min(90vh,860px)] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl lg:max-w-3xl">
-        <DialogHeader className="shrink-0 border-b border-zinc-200 px-6 py-4 pr-14 dark:border-zinc-800">
+      <DialogContent className="flex max-h-[min(90vh,860px)] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-[28px] border border-[color:var(--border-strong)] bg-[color:var(--panel)] p-0 sm:max-w-2xl lg:max-w-3xl">
+        <DialogHeader className="shrink-0 border-b border-border px-6 py-5 pr-14">
           <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
           {description ? (
             <DialogDescription className="text-sm leading-6">

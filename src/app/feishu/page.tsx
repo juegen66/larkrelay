@@ -1,6 +1,8 @@
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 
+import { WorkspacePage } from "@/components/workspace-ui";
+
 import { FeishuAuthPage } from "./feishu-auth-page";
 
 export default async function FeishuPage({
@@ -16,8 +18,8 @@ export default async function FeishuPage({
   }
 
   return (
-    <div className="flex flex-1 bg-zinc-50 px-6 py-8 dark:bg-black">
+    <WorkspacePage>
       <FeishuAuthPage oauthResult={oauthResult} />
-    </div>
+    </WorkspacePage>
   );
 }

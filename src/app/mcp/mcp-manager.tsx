@@ -2,16 +2,23 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
+import { CableIcon, PlugZapIcon, ShieldCheckIcon, TestTube2Icon } from "lucide-react";
 
 import {
   ConfigEditorDialog,
   ConfigGridAddCard,
   ConfigGridCard,
 } from "@/components/config-grid";
+import { Button } from "@/components/ui/button";
 import {
   MultiSelectDropdown,
   type MultiSelectOption,
 } from "@/components/multi-select-dropdown";
+import {
+  WorkspaceHero,
+  WorkspaceSection,
+  WorkspaceStat,
+} from "@/components/workspace-ui";
 
 type McpServer = {
   id: number;
@@ -139,6 +146,15 @@ export function McpManager() {
         description: `@agent:${agent.slug}`,
       })),
     [agents],
+  );
+
+  const metrics = useMemo(
+    () => ({
+      total: servers.length,
+      active: servers.filter((server) => server.lastValidationStatus === "success").length,
+      linked: servers.filter((server) => (server.linkedAgentIds?.length ?? 0) > 0).length,
+    }),
+    [servers],
   );
 
   useEffect(() => {
@@ -391,28 +407,53 @@ export function McpManager() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-7xl">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-sm font-medium text-zinc-500">External Tools</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-            MCP 连接
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-500">
-            以卡片总览所有连接，点击进入弹窗配置 URL、鉴权与关联 Agent。
-          </p>
-        </div>
-        <button
-          className="h-10 shrink-0 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900"
-          onClick={openCreateEditor}
-          type="button"
-        >
-          新建连接
-        </button>
+    <div className="flex flex-col gap-8">
+      <WorkspaceHero
+        actions={
+          <Button onClick={openCreateEditor} size="lg" type="button">
+            <PlugZapIcon className="size-4" />
+            新建连接
+          </Button>
+        }
+        aside={
+          <div className="space-y-3">
+            {[
+              { label: "Endpoint", value: "接入 MCP 服务地址和鉴权信息" },
+              { label: "Validation", value: "主动校验可用工具和错误信息" },
+              { label: "Assignment", value: "把连接挂到真正需要它的 Agent" },
+            ].map((item) => (
+              <div className="rounded-2xl border border-border bg-background/80 px-4 py-3" key={item.label}>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
+                  {item.label}
+                </p>
+                <p className="mt-1 text-sm leading-6 text-foreground">{item.value}</p>
+              </div>
+            ))}
+          </div>
+        }
+        description="把 MCP 当成一个集成层，而不是随便填个 URL。这里需要管理连接信息、验证结果和 Agent 安装范围，避免工具接入失控。"
+        eyebrow="External Integrations"
+        title="让外部工具接入也有自己的控制台。"
+      />
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <WorkspaceStat detail="当前已登记的 MCP 连接总数。" label="Connections" value={String(metrics.total)} />
+        <WorkspaceStat detail="最近一次校验成功的连接数量。" label="Healthy" value={String(metrics.active)} />
+        <WorkspaceStat detail="至少挂载到一个 Agent 的连接数量。" label="Assigned" value={String(metrics.linked)} />
       </div>
 
+      <WorkspaceSection
+        action={
+          <Button onClick={openCreateEditor} type="button" variant="outline">
+            新建连接
+          </Button>
+        }
+        description="列表里展示每个连接的主机、状态与摘要，编辑细节和 Agent 关联通过弹窗完成。"
+        title="Connection Inventory"
+      >
+
       {isLoading ? (
-        <p className="mt-8 rounded-xl border border-zinc-200 bg-white px-4 py-8 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950">
+        <p className="rounded-3xl border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
           加载中...
         </p>
       ) : (
@@ -432,6 +473,7 @@ export function McpManager() {
           ))}
         </div>
       )}
+      </WorkspaceSection>
 
       <ConfigEditorDialog
         description={
@@ -452,16 +494,17 @@ export function McpManager() {
         <form className="grid gap-5" onSubmit={onSubmit}>
           {selectedServer ? (
             <div className="flex flex-wrap justify-end gap-3">
-              <button
-                className="h-9 rounded-md border border-zinc-300 px-3 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
+              <Button
                 disabled={isSaving}
                 onClick={validateSelectedServer}
                 type="button"
+                variant="outline"
               >
+                <TestTube2Icon className="size-4" />
                 测试连接
-              </button>
+              </Button>
               <button
-                className="h-9 rounded-md border border-red-200 px-3 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
+                className="h-9 rounded-xl border border-red-200 px-3 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={isSaving}
                 onClick={deleteSelectedServer}
                 type="button"
@@ -471,13 +514,35 @@ export function McpManager() {
             </div>
           ) : null}
 
+        <div className="grid gap-4 md:grid-cols-3">
+          <div className="rounded-2xl border border-border bg-background/80 p-4">
+            <CableIcon className="size-4 text-foreground" />
+            <p className="mt-3 text-sm font-semibold text-foreground">Address</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              明确 MCP 服务地址、网络位置和鉴权方式。
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-background/80 p-4">
+            <ShieldCheckIcon className="size-4 text-foreground" />
+            <p className="mt-3 text-sm font-semibold text-foreground">Auth</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              Bearer Token 或自定义 Header 都按连接级别保存。
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-background/80 p-4">
+            <PlugZapIcon className="size-4 text-foreground" />
+            <p className="mt-3 text-sm font-semibold text-foreground">Install</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              连接建立后，再把它挂载到需要它的 Agent。
+            </p>
+          </div>
+        </div>
+
         <div className="grid gap-4 md:grid-cols-2">
           <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              名称
-            </span>
+            <span className="text-sm font-medium text-foreground">名称</span>
             <input
-              className="h-11 rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              className="h-11 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
               onChange={(event) =>
                 setForm((current) => ({ ...current, name: event.target.value }))
               }
@@ -487,11 +552,9 @@ export function McpManager() {
           </label>
 
           <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              鉴权方式
-            </span>
+            <span className="text-sm font-medium text-foreground">鉴权方式</span>
             <select
-              className="h-11 rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              className="h-11 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
               onChange={(event) =>
                 setForm((current) => ({
                   ...current,
@@ -508,11 +571,9 @@ export function McpManager() {
         </div>
 
         <label className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-            MCP URL
-          </span>
+          <span className="text-sm font-medium text-foreground">MCP URL</span>
           <input
-            className="h-11 rounded-md border border-zinc-300 bg-white px-3 font-mono text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+            className="h-11 rounded-xl border border-border bg-background px-3 font-mono text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
             onChange={(event) =>
               setForm((current) => ({ ...current, serverUrl: event.target.value }))
             }
@@ -523,11 +584,9 @@ export function McpManager() {
         </label>
 
         <label className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-            描述
-          </span>
+          <span className="text-sm font-medium text-foreground">描述</span>
           <input
-            className="h-11 rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+            className="h-11 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
             onChange={(event) =>
               setForm((current) => ({ ...current, description: event.target.value }))
             }
@@ -536,17 +595,15 @@ export function McpManager() {
         </label>
 
         {selectedServer ? (
-          <section className="grid gap-2 rounded-md border border-zinc-200 p-4 dark:border-zinc-800">
+          <section className="grid gap-2 rounded-2xl border border-border bg-background p-4">
             <div>
-              <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-                关联 Agent
-              </p>
-              <p className="mt-1 text-sm leading-6 text-zinc-500">
+              <p className="text-sm font-medium text-foreground">关联 Agent</p>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">
                 选择安装此 MCP 连接的 Agent，等同于在 Agent 页勾选对应 MCP。
               </p>
             </div>
             {agents.length === 0 ? (
-              <p className="text-sm text-zinc-500">还没有 Agent 可关联。</p>
+              <p className="text-sm text-muted-foreground">还没有 Agent 可关联。</p>
             ) : (
               <MultiSelectDropdown
                 disabled={isLinkingAgents}
@@ -566,11 +623,9 @@ export function McpManager() {
 
         {form.authType === "bearer_token" ? (
           <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              Bearer Token
-            </span>
+            <span className="text-sm font-medium text-foreground">Bearer Token</span>
             <input
-              className="h-11 rounded-md border border-zinc-300 bg-white px-3 font-mono text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              className="h-11 rounded-xl border border-border bg-background px-3 font-mono text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
               onChange={(event) =>
                 setForm((current) => ({
                   ...current,
@@ -589,11 +644,9 @@ export function McpManager() {
 
         {form.authType === "custom_headers" ? (
           <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              自定义 Headers
-            </span>
+            <span className="text-sm font-medium text-foreground">自定义 Headers</span>
             <textarea
-              className="min-h-36 resize-y rounded-md border border-zinc-300 bg-white px-3 py-3 font-mono text-sm leading-6 text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              className="min-h-36 resize-y rounded-2xl border border-border bg-background px-3 py-3 font-mono text-sm leading-6 text-foreground outline-none transition-colors focus:border-foreground/40"
               onChange={(event) =>
                 setForm((current) => ({
                   ...current,
@@ -611,7 +664,7 @@ export function McpManager() {
         ) : null}
 
         {selectedServer ? (
-          <div className="rounded-md border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
+          <div className="rounded-2xl border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
             <p>最近状态：{selectedServer.lastValidationStatus}</p>
             {selectedServer.lastValidatedAt ? (
               <p className="mt-1">最近校验：{selectedServer.lastValidatedAt}</p>
@@ -625,27 +678,19 @@ export function McpManager() {
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
         {message ? <p className="text-sm text-emerald-700">{message}</p> : null}
         {validationSummary ? (
-          <p className="text-sm text-zinc-600 dark:text-zinc-300">{validationSummary}</p>
+          <p className="text-sm text-muted-foreground">{validationSummary}</p>
         ) : null}
 
-          <div className="flex flex-col gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800 sm:flex-row sm:justify-end">
-            <button
-              className="h-11 rounded-md border border-zinc-300 px-5 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
-              onClick={closeEditor}
-              type="button"
-            >
-              取消
-            </button>
-            <button
-              className="h-11 rounded-md bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-400 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
-              disabled={isSaving}
-              type="submit"
-            >
-              {isSaving ? "保存中..." : selectedServer ? "保存修改" : "创建连接"}
-            </button>
-          </div>
-        </form>
+        <div className="flex flex-col gap-3 border-t border-border pt-5 sm:flex-row sm:justify-end">
+          <Button onClick={closeEditor} type="button" variant="outline">
+            取消
+          </Button>
+          <Button disabled={isSaving} type="submit">
+            {isSaving ? "保存中..." : selectedServer ? "保存修改" : "创建连接"}
+          </Button>
+        </div>
+      </form>
       </ConfigEditorDialog>
-    </main>
+    </div>
   );
 }

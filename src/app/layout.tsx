@@ -2,8 +2,13 @@ import type { Metadata } from "next";
 import { ClerkProvider, Show, UserButton } from "@clerk/nextjs";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
+import { SparklesIcon } from "lucide-react";
 import "./globals.css";
 
+import { AgentChatOpenButton } from "@/components/agent-chat-open-button";
+import { AppHeaderNav } from "@/components/app-header-nav";
+import { buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 import { AgentChatSidebar } from "./agent-chat-sidebar";
@@ -20,7 +25,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "星云飞书",
-  description: "Clerk 登录注册示例",
+  description: "飞书 Agent 与 MCP 工作台",
 };
 
 export default function RootLayout({
@@ -36,54 +41,50 @@ export default function RootLayout({
       <body className="flex min-h-full flex-col">
         <ClerkProvider>
           <TooltipProvider>
-            <header className="flex items-center justify-between border-b border-zinc-200 px-6 py-4 dark:border-zinc-800">
-              <Link
-                href="/"
-                className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-50"
-              >
-                星云飞书
-              </Link>
-              <div className="flex items-center gap-3">
-                <Show when="signed-in">
-                  <Link
-                    href="/feishu"
-                    className="rounded-md px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
-                  >
-                    飞书
+            <div className="sticky top-0 z-40 border-b border-border/80 bg-background/95 backdrop-blur">
+              <header className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
+                <div className="flex min-w-0 items-center gap-4">
+                  <Link href="/" className="flex items-center gap-3">
+                    <span className="flex size-10 items-center justify-center rounded-2xl border border-[color:var(--border-strong)] bg-[color:var(--panel)] text-foreground">
+                      <SparklesIcon className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold tracking-tight text-foreground">
+                        星云飞书
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        Feishu Agent Workspace
+                      </p>
+                    </div>
                   </Link>
-                  <Link
-                    href="/agents"
-                    className="rounded-md px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
-                  >
-                    Agent
-                  </Link>
-                  <Link
-                    href="/mcp"
-                    className="rounded-md px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
-                  >
-                    MCP
-                  </Link>
-                </Show>
-                <Show when="signed-out">
-                  <Link
-                    href="/sign-in"
-                    className="rounded-full px-4 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
-                  >
-                    登录
-                  </Link>
-                  <Link
-                    href="/sign-up"
-                    className="rounded-full bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
-                  >
-                    注册
-                  </Link>
-                </Show>
-                <Show when="signed-in">
-                  <UserButton />
-                </Show>
-              </div>
-            </header>
-            <div className="flex min-h-0 flex-1">
+                  <Show when="signed-in">
+                    <AppHeaderNav />
+                  </Show>
+                </div>
+
+                <div className="flex items-center gap-2 sm:gap-3">
+                  <Show when="signed-in">
+                    <AgentChatOpenButton className="lg:hidden" />
+                  </Show>
+                  <Show when="signed-out">
+                    <Link
+                      className={cn(buttonVariants({ size: "sm", variant: "ghost" }))}
+                      href="/sign-in"
+                    >
+                      登录
+                    </Link>
+                    <Link className={cn(buttonVariants({ size: "sm" }))} href="/sign-up">
+                      创建账号
+                    </Link>
+                  </Show>
+                  <Show when="signed-in">
+                    <UserButton />
+                  </Show>
+                </div>
+              </header>
+            </div>
+
+            <div className="flex min-h-0 flex-1 flex-col">
               <div className="min-w-0 flex-1">{children}</div>
               <AgentChatSidebar />
             </div>

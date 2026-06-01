@@ -3,6 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
+import { Button } from "@/components/ui/button";
+import { WorkspacePanel, WorkspacePanelHeader } from "@/components/workspace-ui";
+
 type CredentialState =
   | { connected: false }
   | { connected: true; appId: string; updatedAt: string };
@@ -108,43 +111,35 @@ export function FeishuCredentialPanel() {
   }
 
   return (
-    <section className="w-full rounded-lg border border-zinc-200 bg-white p-6 text-left shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-      <div className="flex flex-col gap-2 border-b border-zinc-200 pb-5 dark:border-zinc-800">
-        <p className="text-sm font-medium text-zinc-500">飞书应用绑定</p>
-        <h2 className="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-          连接你的飞书机器人应用
-        </h2>
-        <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-          每个账号保存一套飞书开放平台应用凭据，机器人回调会按 App ID 使用对应的 App Secret。
-        </p>
-      </div>
+    <WorkspacePanel className="w-full">
+      <WorkspacePanelHeader
+        description="每个账号保存一套飞书开放平台应用凭据，机器人回调会按 App ID 使用对应的 App Secret。"
+        eyebrow="Application Bindings"
+        title="连接你的飞书机器人应用"
+      />
 
       {credential?.connected ? (
-        <div className="mt-5 rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
+        <div className="mt-5 rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           已绑定 App ID：<span className="font-medium">{credential.appId}</span>
         </div>
       ) : null}
 
       <form className="mt-5 flex flex-col gap-4" onSubmit={onSubmit}>
         <label className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-            App ID
-          </span>
+          <span className="text-sm font-medium text-foreground">App ID</span>
           <input
             value={form.appId}
             onChange={(event) =>
               setForm((current) => ({ ...current, appId: event.target.value }))
             }
-            className="h-11 rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50 dark:focus:border-zinc-200"
+            className="h-11 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
             placeholder="cli_xxxxxxxxxxxxx"
             required
           />
         </label>
 
         <label className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-            App Secret
-          </span>
+          <span className="text-sm font-medium text-foreground">App Secret</span>
           <input
             value={form.appSecret}
             onChange={(event) =>
@@ -153,7 +148,7 @@ export function FeishuCredentialPanel() {
                 appSecret: event.target.value,
               }))
             }
-            className="h-11 rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50 dark:focus:border-zinc-200"
+            className="h-11 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
             placeholder="输入飞书开放平台 App Secret"
             required
             type="password"
@@ -161,9 +156,7 @@ export function FeishuCredentialPanel() {
         </label>
 
         <label className="flex flex-col gap-2">
-          <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-            Verification Token
-          </span>
+          <span className="text-sm font-medium text-foreground">Verification Token</span>
           <input
             value={form.verificationToken}
             onChange={(event) =>
@@ -172,7 +165,7 @@ export function FeishuCredentialPanel() {
                 verificationToken: event.target.value,
               }))
             }
-            className="h-11 rounded-md border border-zinc-300 bg-white px-3 text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50 dark:focus:border-zinc-200"
+            className="h-11 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
             placeholder="输入事件订阅 Verification Token"
             required
             type="password"
@@ -180,22 +173,22 @@ export function FeishuCredentialPanel() {
         </label>
 
         {callbackUrl ? (
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 dark:border-zinc-800 dark:bg-black">
-            <p className="text-xs font-medium uppercase text-zinc-500">
+          <div className="rounded-2xl border border-border bg-background px-4 py-3">
+            <p className="text-xs font-medium uppercase text-muted-foreground">
               飞书事件回调 URL
             </p>
-            <p className="mt-2 break-all font-mono text-sm text-zinc-800 dark:text-zinc-200">
+            <p className="mt-2 break-all font-mono text-sm text-foreground">
               {callbackUrl}
             </p>
           </div>
         ) : null}
 
         {oauthRedirectUri ? (
-          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 dark:border-zinc-800 dark:bg-black">
-            <p className="text-xs font-medium uppercase text-zinc-500">
+          <div className="rounded-2xl border border-border bg-background px-4 py-3">
+            <p className="text-xs font-medium uppercase text-muted-foreground">
               OAuth 重定向 URL（开放平台配置）
             </p>
-            <p className="mt-2 break-all font-mono text-sm text-zinc-800 dark:text-zinc-200">
+            <p className="mt-2 break-all font-mono text-sm text-foreground">
               {oauthRedirectUri}
             </p>
           </div>
@@ -204,14 +197,10 @@ export function FeishuCredentialPanel() {
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
         {message ? <p className="text-sm text-emerald-700">{message}</p> : null}
 
-        <button
-          className="h-11 rounded-md bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-400 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
-          disabled={isSaving}
-          type="submit"
-        >
+        <Button disabled={isSaving} size="lg" type="submit">
           {isSaving ? "保存中..." : credential?.connected ? "更新绑定" : "保存绑定"}
-        </button>
+        </Button>
       </form>
-    </section>
+    </WorkspacePanel>
   );
 }
