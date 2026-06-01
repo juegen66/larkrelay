@@ -1,9 +1,14 @@
 import { and, eq } from "drizzle-orm";
+import type { AgentExecutionOptionsBase } from "@mastra/core/agent";
 
 import { mastra } from "@/mastra";
 import { createUserDefinedAgent } from "@/mastra/agents/user-defined-agent";
 import { db } from "@/server/db";
-import { agentRoutes, userAgents } from "@/server/db/schema";
+import {
+  agentCapabilityGroups,
+  agentRoutes,
+  userAgents,
+} from "@/server/db/schema";
 
 type RouteScopeType = "command" | "chat" | "user" | "default";
 
@@ -17,7 +22,10 @@ export type FeishuAgentRouteContext = {
 type UserAgent = typeof userAgents.$inferSelect;
 
 type RunnableAgent = {
-  generate: (input: string) => Promise<{ text: string }>;
+  generate: (
+    input: string,
+    options?: AgentExecutionOptionsBase<unknown>,
+  ) => Promise<{ text: string }>;
 };
 
 export type ResolvedFeishuAgent = {
@@ -25,6 +33,7 @@ export type ResolvedFeishuAgent = {
   inputText: string;
   source: "command" | "chat" | "user" | "default" | "router" | "builtin";
   userAgent?: UserAgent;
+  capabilityGroups?: string[];
 };
 
 function parseCommand(text: string) {
@@ -91,16 +100,36 @@ async function listActiveAgents(clerkId: string) {
     .orderBy(userAgents.id);
 }
 
-function toResolvedUserAgent(
+async function listAgentCapabilityGroups(clerkId: string, agentId: number) {
+  const rows = await db
+    .select({ groupKey: agentCapabilityGroups.groupKey })
+    .from(agentCapabilityGroups)
+    .where(
+      and(
+        eq(agentCapabilityGroups.clerkId, clerkId),
+        eq(agentCapabilityGroups.agentId, agentId),
+        eq(agentCapabilityGroups.isActive, true),
+      ),
+    )
+    .orderBy(agentCapabilityGroups.id);
+
+  return rows.map((row) => row.groupKey);
+}
+
+async function toResolvedUserAgent(
+  clerkId: string,
   agentConfig: UserAgent,
   inputText: string,
   source: ResolvedFeishuAgent["source"],
-): ResolvedFeishuAgent {
+): Promise<ResolvedFeishuAgent> {
+  const capabilityGroups = await listAgentCapabilityGroups(clerkId, agentConfig.id);
+
   return {
-    agent: createUserDefinedAgent(agentConfig),
+    agent: createUserDefinedAgent({ ...agentConfig, capabilityGroups }),
     inputText,
     source,
     userAgent: agentConfig,
+    capabilityGroups,
   };
 }
 
@@ -177,7 +206,12 @@ export async function resolveFeishuAgentRoute(
       )) ?? (await findActiveAgentBySlug(context.clerkId, command.slug));
 
     if (routeAgent) {
-      return toResolvedUserAgent(routeAgent, command.text, "command");
+      return toResolvedUserAgent(
+        context.clerkId,
+        routeAgent,
+        command.text,
+        "command",
+      );
     }
   }
 
@@ -187,7 +221,7 @@ export async function resolveFeishuAgentRoute(
     context.chatId,
   );
   if (chatAgent) {
-    return toResolvedUserAgent(chatAgent, context.text, "chat");
+    return toResolvedUserAgent(context.clerkId, chatAgent, context.text, "chat");
   }
 
   if (context.userOpenId) {
@@ -197,7 +231,7 @@ export async function resolveFeishuAgentRoute(
       context.userOpenId,
     );
     if (userAgent) {
-      return toResolvedUserAgent(userAgent, context.text, "user");
+      return toResolvedUserAgent(context.clerkId, userAgent, context.text, "user");
     }
   }
 
@@ -207,12 +241,22 @@ export async function resolveFeishuAgentRoute(
     "default",
   );
   if (defaultAgent) {
-    return toResolvedUserAgent(defaultAgent, context.text, "default");
+    return toResolvedUserAgent(
+      context.clerkId,
+      defaultAgent,
+      context.text,
+      "default",
+    );
   }
 
   const routerAgent = await routeWithRouterAgent(context.clerkId, context.text);
   if (routerAgent) {
-    return toResolvedUserAgent(routerAgent, context.text, "router");
+    return toResolvedUserAgent(
+      context.clerkId,
+      routerAgent,
+      context.text,
+      "router",
+    );
   }
 
   return getBuiltinAgent(context.text);

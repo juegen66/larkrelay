@@ -5,6 +5,6 @@ const openai = createOpenAI({
   apiKey: process.env.OPENAI_API_KEY,
 });
 
-export const deepseek_model = openai.chat('deepseek-v4-flash-260425');
+export const deepseek_model = openai.chat('Pro/zai-org/GLM-5.1');
 
 

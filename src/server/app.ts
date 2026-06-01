@@ -1,10 +1,19 @@
 import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { auth } from "@clerk/nextjs/server";
 import { z } from "zod";
 
+import {
+  getPublicCapabilityGroups,
+  isCapabilityGroupKey,
+} from "@/mastra/capabilities";
 import { db } from "@/server/db";
-import { agentRoutes, userAgents } from "@/server/db/schema";
+import {
+  agentCapabilityGroups,
+  agentRoutes,
+  userAgents,
+} from "@/server/db/schema";
 import {
   getStoredFeishuCredentialByClerkId,
   toPublicFeishuCredential,
@@ -12,6 +21,15 @@ import {
 } from "@/server/feishu/credentials";
 import { clearTenantAccessToken } from "@/server/feishu/client";
 import { handleFeishuEventRequest } from "@/server/feishu/events";
+import {
+  buildFeishuOauthAuthorizeUrl,
+  createFeishuOauthState,
+  disconnectFeishuUserToken,
+  getStoredFeishuUserToken,
+  saveFeishuOauthCode,
+  toPublicFeishuUserToken,
+  verifyFeishuOauthState,
+} from "@/server/feishu/oauth";
 
 const app = new Hono().basePath("/api");
 
@@ -39,6 +57,14 @@ const userAgentInputSchema = z.object({
   name: z.string().trim().min(1, "Agent 名称不能为空").max(80),
   description: z.string().trim().max(240).optional(),
   instructions: z.string().trim().min(10, "Agent 指令至少 10 个字符"),
+  capabilityGroups: z
+    .array(z.string().trim())
+    .default([])
+    .transform((groups) => [...new Set(groups)])
+    .refine(
+      (groups) => groups.every(isCapabilityGroupKey),
+      "包含不支持的能力组",
+    ),
   routes: z.array(agentRouteInputSchema).default([]),
 });
 
@@ -82,9 +108,23 @@ async function listUserAgents(clerkId: string) {
     .where(and(eq(agentRoutes.clerkId, clerkId), eq(agentRoutes.isActive, true)))
     .orderBy(agentRoutes.priority, agentRoutes.id);
 
+  const capabilityGroups = await db
+    .select()
+    .from(agentCapabilityGroups)
+    .where(
+      and(
+        eq(agentCapabilityGroups.clerkId, clerkId),
+        eq(agentCapabilityGroups.isActive, true),
+      ),
+    )
+    .orderBy(agentCapabilityGroups.id);
+
   return agents.map((agent) => ({
     ...agent,
     routes: routes.filter((route) => route.agentId === agent.id),
+    capabilityGroups: capabilityGroups
+      .filter((group) => group.agentId === agent.id)
+      .map((group) => group.groupKey),
   }));
 }
 
@@ -111,6 +151,70 @@ async function replaceAgentRoutes(
       priority: route.priority,
     })),
   );
+}
+
+async function replaceAgentCapabilityGroups(
+  clerkId: string,
+  agentId: number,
+  capabilityGroups: string[],
+) {
+  await db
+    .update(agentCapabilityGroups)
+    .set({ isActive: false, updatedAt: sql`now()` })
+    .where(
+      and(
+        eq(agentCapabilityGroups.clerkId, clerkId),
+        eq(agentCapabilityGroups.agentId, agentId),
+      ),
+    );
+
+  if (capabilityGroups.length === 0) {
+    return;
+  }
+
+  await db
+    .insert(agentCapabilityGroups)
+    .values(
+      capabilityGroups.map((groupKey) => ({
+        clerkId,
+        agentId,
+        groupKey,
+        isActive: true,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [
+        agentCapabilityGroups.agentId,
+        agentCapabilityGroups.groupKey,
+      ],
+      set: { isActive: true, updatedAt: sql`now()` },
+    });
+}
+
+function getRequestOrigin(c: Context) {
+  const configuredOrigin = process.env.NEXT_PUBLIC_APP_URL;
+  if (configuredOrigin) {
+    return configuredOrigin.replace(/\/$/, "");
+  }
+
+  const forwardedProto = c.req.header("x-forwarded-proto") ?? "http";
+  const forwardedHost = c.req.header("x-forwarded-host");
+  const host = forwardedHost ?? c.req.header("host");
+
+  if (!host) {
+    throw new Error("request host is missing");
+  }
+
+  return `${forwardedProto}://${host}`;
+}
+
+function getFeishuOauthRedirectUri(c: Context) {
+  const configuredRedirectUri = process.env.FEISHU_OAUTH_REDIRECT_URI;
+  if (configuredRedirectUri) {
+    return configuredRedirectUri;
+  }
+
+  return `${getRequestOrigin(c)}/api/feishu/oauth/callback`;
 }
 
 app.get("/health", (c) => c.json({ ok: true }));
@@ -145,6 +249,92 @@ app.get("/feishu/credentials", async (c) => {
       },
       status,
     );
+  }
+});
+
+app.get("/feishu/oauth/status", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    const token = await getStoredFeishuUserToken(clerkId);
+    return c.json(toPublicFeishuUserToken(token));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "unauthorized";
+    const status = message === "unauthorized" ? 401 : 500;
+    return c.json(
+      { error: status === 401 ? "请先登录" : "读取飞书授权状态失败" },
+      status,
+    );
+  }
+});
+
+app.get("/feishu/oauth/start", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    const state = createFeishuOauthState(clerkId);
+    const redirectUri = getFeishuOauthRedirectUri(c);
+    const url = await buildFeishuOauthAuthorizeUrl({
+      clerkId,
+      redirectUri,
+      state,
+    });
+
+    return c.redirect(url);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "OAuth start failed";
+    const status = message === "unauthorized" ? 401 : 400;
+    return c.json(
+      {
+        error:
+          message === "Feishu app credentials not configured"
+            ? "请先绑定飞书应用"
+            : status === 401
+              ? "请先登录"
+              : message,
+      },
+      status,
+    );
+  }
+});
+
+app.get("/feishu/oauth/callback", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    const code = c.req.query("code");
+    const state = c.req.query("state");
+
+    if (!code) {
+      throw new Error("missing oauth code");
+    }
+
+    if (!verifyFeishuOauthState(state, clerkId)) {
+      throw new Error("invalid oauth state");
+    }
+
+    await saveFeishuOauthCode({
+      clerkId,
+      code,
+      redirectUri: getFeishuOauthRedirectUri(c),
+    });
+
+    return c.redirect(`${getRequestOrigin(c)}/agents?feishu_oauth=success`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "OAuth failed";
+    console.error("[feishu] oauth callback failed:", message);
+    return c.redirect(
+      `${getRequestOrigin(c)}/agents?feishu_oauth=error`,
+    );
+  }
+});
+
+app.delete("/feishu/oauth", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    await disconnectFeishuUserToken(clerkId);
+    return c.json({ connected: false });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "unauthorized";
+    const status = message === "unauthorized" ? 401 : 500;
+    return c.json({ error: status === 401 ? "请先登录" : message }, status);
   }
 });
 
@@ -186,7 +376,10 @@ app.put("/feishu/credentials", async (c) => {
 app.get("/agents", async (c) => {
   try {
     const clerkId = await getSignedInUserId();
-    return c.json({ agents: await listUserAgents(clerkId) });
+    return c.json({
+      agents: await listUserAgents(clerkId),
+      capabilityGroups: getPublicCapabilityGroups(),
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "unauthorized";
     const status = message === "unauthorized" ? 401 : 500;
@@ -214,8 +407,19 @@ app.post("/agents", async (c) => {
     }
 
     await replaceAgentRoutes(clerkId, agent.id, body.routes);
+    await replaceAgentCapabilityGroups(
+      clerkId,
+      agent.id,
+      body.capabilityGroups,
+    );
 
-    return c.json({ agents: await listUserAgents(clerkId) }, 201);
+    return c.json(
+      {
+        agents: await listUserAgents(clerkId),
+        capabilityGroups: getPublicCapabilityGroups(),
+      },
+      201,
+    );
   } catch (error) {
     if (error instanceof z.ZodError) {
       return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);
@@ -260,8 +464,16 @@ app.put("/agents/:id", async (c) => {
     }
 
     await replaceAgentRoutes(clerkId, agent.id, body.routes);
+    await replaceAgentCapabilityGroups(
+      clerkId,
+      agent.id,
+      body.capabilityGroups,
+    );
 
-    return c.json({ agents: await listUserAgents(clerkId) });
+    return c.json({
+      agents: await listUserAgents(clerkId),
+      capabilityGroups: getPublicCapabilityGroups(),
+    });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);
@@ -290,8 +502,20 @@ app.delete("/agents/:id", async (c) => {
       .update(agentRoutes)
       .set({ isActive: false, updatedAt: sql`now()` })
       .where(and(eq(agentRoutes.agentId, id), eq(agentRoutes.clerkId, clerkId)));
+    await db
+      .update(agentCapabilityGroups)
+      .set({ isActive: false, updatedAt: sql`now()` })
+      .where(
+        and(
+          eq(agentCapabilityGroups.agentId, id),
+          eq(agentCapabilityGroups.clerkId, clerkId),
+        ),
+      );
 
-    return c.json({ agents: await listUserAgents(clerkId) });
+    return c.json({
+      agents: await listUserAgents(clerkId),
+      capabilityGroups: getPublicCapabilityGroups(),
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "delete failed";
     const status = message === "unauthorized" ? 401 : 500;

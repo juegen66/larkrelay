@@ -2,8 +2,8 @@
  * message-agent 单文件 smoke test
  *
  * 运行:
- *   pnpm dlx tsx src/mastra/test-message-agent.ts
- *   pnpm dlx tsx src/mastra/test-message-agent.ts "今天天气怎么样？"
+ *   pnpm test:message-agent
+ *   pnpm test:message-agent "今天天气怎么样？"
  */
 import { mastra } from "./index";
 

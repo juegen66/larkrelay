@@ -15,6 +15,13 @@
       "when": 1780284124215,
       "tag": "0001_easy_vanisher",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1780288063868,
+      "tag": "0003_early_reavers",
+      "breakpoints": true
     }
   ]
 }

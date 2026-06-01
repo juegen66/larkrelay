@@ -57,6 +57,21 @@ export async function getFeishuCredentialByAppId(appId: string) {
   } satisfies FeishuAppCredential;
 }
 
+export async function getFeishuCredentialByClerkId(clerkId: string) {
+  const credential = await getStoredFeishuCredentialByClerkId(clerkId);
+
+  if (!credential) {
+    return null;
+  }
+
+  return {
+    clerkId: credential.clerkId,
+    appId: credential.appId,
+    appSecret: decryptCredential(credential.encryptedAppSecret),
+    verificationToken: decryptCredential(credential.encryptedVerificationToken),
+  } satisfies FeishuAppCredential;
+}
+
 export async function upsertFeishuCredential(input: {
   clerkId: string;
   appId: string;

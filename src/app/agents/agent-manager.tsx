@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
+import Link from "next/link";
 
 type ScopeType = "command" | "chat" | "user" | "default";
 
@@ -20,10 +21,38 @@ type UserAgent = {
   description: string | null;
   instructions: string;
   routes: AgentRoute[];
+  capabilityGroups: string[];
+};
+
+type CapabilityGroup = {
+  key: string;
+  name: string;
+  description: string;
+  requiresFeishuUserAuth: boolean;
 };
 
 type AgentsResponse = {
   agents: UserAgent[];
+  capabilityGroups: CapabilityGroup[];
+};
+
+type FeishuOAuthStatus =
+  | { connected: false }
+  | {
+      connected: true;
+      appId: string;
+      feishuUserId: string | null;
+      openId: string | null;
+      unionId: string | null;
+      scope: string | null;
+      expiresAt: string;
+      updatedAt: string;
+    };
+
+type FeishuOAuthResponse = FeishuOAuthStatus | { error: string };
+
+function isFeishuOAuthStatus(data: FeishuOAuthResponse): data is FeishuOAuthStatus {
+  return !("error" in data);
 };
 
 type AgentForm = {
@@ -35,6 +64,7 @@ type AgentForm = {
   chatId: string;
   userOpenId: string;
   isDefault: boolean;
+  capabilityGroups: string[];
 };
 
 const emptyForm: AgentForm = {
@@ -47,6 +77,7 @@ const emptyForm: AgentForm = {
   chatId: "",
   userOpenId: "",
   isDefault: false,
+  capabilityGroups: [],
 };
 
 function getRouteValue(agent: UserAgent, scopeType: ScopeType) {
@@ -63,6 +94,7 @@ function toForm(agent: UserAgent): AgentForm {
     chatId: getRouteValue(agent, "chat"),
     userOpenId: getRouteValue(agent, "user"),
     isDefault: agent.routes.some((route) => route.scopeType === "default"),
+    capabilityGroups: agent.capabilityGroups,
   };
 }
 
@@ -109,6 +141,9 @@ function routeLabel(route: AgentRoute) {
 
 export function AgentManager() {
   const [agents, setAgents] = useState<UserAgent[]>([]);
+  const [capabilityGroups, setCapabilityGroups] = useState<CapabilityGroup[]>([]);
+  const [feishuOAuthStatus, setFeishuOAuthStatus] =
+    useState<FeishuOAuthStatus | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [form, setForm] = useState<AgentForm>(emptyForm);
   const [isLoading, setIsLoading] = useState(true);
@@ -139,6 +174,7 @@ export function AgentManager() {
         }
 
         setAgents(data.agents);
+        setCapabilityGroups(data.capabilityGroups);
         if (data.agents[0]) {
           setSelectedId(data.agents[0].id);
           setForm(toForm(data.agents[0]));
@@ -155,6 +191,31 @@ export function AgentManager() {
     }
 
     void loadAgents();
+
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let ignore = false;
+
+    async function loadFeishuOAuthStatus() {
+      try {
+        const response = await fetch("/api/feishu/oauth/status");
+        const data = (await response.json()) as FeishuOAuthResponse;
+
+        if (!ignore && response.ok && isFeishuOAuthStatus(data)) {
+          setFeishuOAuthStatus(data);
+        }
+      } catch {
+        if (!ignore) {
+          setFeishuOAuthStatus({ connected: false });
+        }
+      }
+    }
+
+    void loadFeishuOAuthStatus();
 
     return () => {
       ignore = true;
@@ -186,6 +247,7 @@ export function AgentManager() {
       name: form.name,
       description: form.description,
       instructions: form.instructions,
+      capabilityGroups: form.capabilityGroups,
       routes: buildRoutes(form),
     };
 
@@ -206,6 +268,7 @@ export function AgentManager() {
       }
 
       setAgents(data.agents);
+      setCapabilityGroups(data.capabilityGroups);
       const savedAgent =
         data.agents.find((agent) => agent.slug === payload.slug) ?? data.agents[0] ?? null;
       setSelectedId(savedAgent?.id ?? null);
@@ -239,6 +302,7 @@ export function AgentManager() {
       }
 
       setAgents(data.agents);
+      setCapabilityGroups(data.capabilityGroups);
       const nextAgent = data.agents[0] ?? null;
       setSelectedId(nextAgent?.id ?? null);
       setForm(nextAgent ? toForm(nextAgent) : emptyForm);
@@ -248,6 +312,15 @@ export function AgentManager() {
     } finally {
       setIsSaving(false);
     }
+  }
+
+  function toggleCapabilityGroup(groupKey: string, checked: boolean) {
+    setForm((current) => ({
+      ...current,
+      capabilityGroups: checked
+        ? [...new Set([...current.capabilityGroups, groupKey])]
+        : current.capabilityGroups.filter((key) => key !== groupKey),
+    }));
   }
 
   return (
@@ -411,6 +484,62 @@ export function AgentManager() {
             value={form.instructions}
           />
         </label>
+
+        <section className="grid gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+                能力组
+              </h3>
+              <p className="mt-1 text-sm leading-6 text-zinc-500">
+                为当前 Agent 挂载可调用工具。飞书文档能力需要完成用户授权。
+              </p>
+            </div>
+            <div className="flex flex-col items-start gap-2 sm:items-end">
+              <span
+                className={`rounded-sm px-2 py-1 text-xs ${
+                  feishuOAuthStatus?.connected
+                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                    : "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                }`}
+              >
+                {feishuOAuthStatus?.connected ? "飞书文档已授权" : "飞书文档未授权"}
+              </span>
+              <Link
+                className="text-sm font-medium text-zinc-900 underline-offset-4 hover:underline dark:text-zinc-50"
+                href="/api/feishu/oauth/start"
+              >
+                {feishuOAuthStatus?.connected ? "重新授权" : "授权飞书文档"}
+              </Link>
+            </div>
+          </div>
+
+          <div className="grid gap-3">
+            {capabilityGroups.map((group) => (
+              <label
+                className="flex items-start gap-3 rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-800"
+                key={group.key}
+              >
+                <input
+                  checked={form.capabilityGroups.includes(group.key)}
+                  className="mt-1 size-4 accent-zinc-900"
+                  onChange={(event) =>
+                    toggleCapabilityGroup(group.key, event.target.checked)
+                  }
+                  type="checkbox"
+                />
+                <span>
+                  <span className="font-medium text-zinc-950 dark:text-zinc-50">
+                    {group.name}
+                  </span>
+                  <span className="mt-1 block leading-6 text-zinc-500">
+                    {group.description}
+                  </span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </section>
 
         <div className="grid gap-4 border-t border-zinc-200 pt-5 dark:border-zinc-800 md:grid-cols-3">
           <label className="flex flex-col gap-2">

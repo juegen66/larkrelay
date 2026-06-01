@@ -1,3 +1,5 @@
+import { RequestContext } from "@mastra/core/request-context";
+
 import { resolveFeishuAgentRoute } from "@/server/agents/feishu-agent-router";
 
 import { replyTextMessage } from "../client";
@@ -70,7 +72,14 @@ export async function handleMessageReceive(
     userOpenId: sender.sender_id?.open_id,
     text,
   });
-  const result = await route.agent.generate(route.inputText);
+  const result = await route.agent.generate(route.inputText, {
+    requestContext: new RequestContext([
+      ["clerkId", clerkId],
+      ["feishuChatId", message.chat_id],
+      ["feishuMessageId", message.message_id],
+      ["feishuSenderOpenId", sender.sender_id?.open_id],
+    ]),
+  });
 
   console.info("[feishu] agent reply", {
     messageId: message.message_id,
