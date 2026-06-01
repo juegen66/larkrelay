@@ -22,6 +22,7 @@
 
 # misc
 .agents/
+.codex/skills/ui-ux-pro-max/
 .DS_Store
 *.pem
 

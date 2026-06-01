@@ -16,6 +16,10 @@ import {
   userAgents,
 } from "@/server/db/schema";
 import {
+  isAgentReferenceValidationError,
+  validateAgentReferences,
+} from "@/server/agents/agent-references";
+import {
   getStoredFeishuCredentialByClerkId,
   toPublicFeishuCredential,
   upsertFeishuCredential,
@@ -441,6 +445,12 @@ app.post("/agents", async (c) => {
   try {
     const clerkId = await getSignedInUserId();
     const body = userAgentInputSchema.parse(await c.req.json());
+    await validateAgentReferences({
+      clerkId,
+      currentSlug: body.slug,
+      instructions: body.instructions,
+    });
+
     const [agent] = await db
       .insert(userAgents)
       .values({
@@ -477,6 +487,10 @@ app.post("/agents", async (c) => {
       return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);
     }
 
+    if (isAgentReferenceValidationError(error)) {
+      return c.json({ error: error.message }, 400);
+    }
+
     const message = error instanceof Error ? error.message : "create failed";
     const isDuplicateSlug = message.includes("user_agents_clerk_id_slug_idx");
     const status = message === "unauthorized" ? 401 : isDuplicateSlug ? 409 : 500;
@@ -493,6 +507,13 @@ app.put("/agents/:id", async (c) => {
     const clerkId = await getSignedInUserId();
     const id = parseNumericId(c.req.param("id"));
     const body = userAgentInputSchema.parse(await c.req.json());
+    await validateAgentReferences({
+      clerkId,
+      currentAgentId: id,
+      currentSlug: body.slug,
+      instructions: body.instructions,
+    });
+
     const [agent] = await db
       .update(userAgents)
       .set({
@@ -531,6 +552,10 @@ app.put("/agents/:id", async (c) => {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);
+    }
+
+    if (isAgentReferenceValidationError(error)) {
+      return c.json({ error: error.message }, 400);
     }
 
     const message = error instanceof Error ? error.message : "update failed";

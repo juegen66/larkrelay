@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import type { FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
 import Link from "next/link";
 
 type ScopeType = "command" | "chat" | "user" | "default";
@@ -85,6 +85,12 @@ type AgentForm = {
   installedMcpServerIds: number[];
 };
 
+type AgentMentionState = {
+  start: number;
+  end: number;
+  query: string;
+};
+
 const emptyForm: AgentForm = {
   slug: "",
   name: "",
@@ -159,7 +165,23 @@ function routeLabel(route: AgentRoute) {
   return `${labels[route.scopeType]} · ${route.scopeValue}`;
 }
 
+function getAgentMentionState(value: string, cursorPosition: number) {
+  const prefix = value.slice(0, cursorPosition);
+  const match = prefix.match(/(^|\s)\/([a-zA-Z0-9_-]*)$/);
+
+  if (!match || match.index === undefined) {
+    return null;
+  }
+
+  return {
+    start: match.index + match[1].length,
+    end: cursorPosition,
+    query: match[2].toLowerCase(),
+  };
+}
+
 export function AgentManager() {
+  const instructionsRef = useRef<HTMLTextAreaElement | null>(null);
   const [agents, setAgents] = useState<UserAgent[]>([]);
   const [capabilityGroups, setCapabilityGroups] = useState<CapabilityGroup[]>([]);
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
@@ -171,11 +193,33 @@ export function AgentManager() {
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [agentMention, setAgentMention] = useState<AgentMentionState | null>(null);
+  const [agentMentionIndex, setAgentMentionIndex] = useState(0);
 
   const selectedAgent = useMemo(
     () => agents.find((agent) => agent.id === selectedId) ?? null,
     [agents, selectedId],
   );
+
+  const agentMentionOptions = useMemo(() => {
+    if (!agentMention) {
+      return [];
+    }
+
+    const query = agentMention.query;
+    return agents
+      .filter((agent) => agent.id !== selectedId)
+      .filter((agent) => {
+        if (!query) {
+          return true;
+        }
+
+        return [agent.slug, agent.name, agent.description ?? ""].some((value) =>
+          value.toLowerCase().includes(query),
+        );
+      })
+      .slice(0, 8);
+  }, [agentMention, agents, selectedId]);
 
   useEffect(() => {
     let ignore = false;
@@ -256,6 +300,81 @@ export function AgentManager() {
     setForm(toForm(agent));
     setError(null);
     setMessage(null);
+    setAgentMention(null);
+  }
+
+  function updateInstructions(value: string, cursorPosition: number) {
+    setForm((current) => ({
+      ...current,
+      instructions: value,
+    }));
+    setAgentMention(getAgentMentionState(value, cursorPosition));
+    setAgentMentionIndex(0);
+  }
+
+  function insertAgentMention(agent: UserAgent) {
+    if (!agentMention) {
+      return;
+    }
+
+    const replacement = `@agent:${agent.slug}`;
+    const nextInstructions = [
+      form.instructions.slice(0, agentMention.start),
+      replacement,
+      " ",
+      form.instructions.slice(agentMention.end),
+    ].join("");
+    const nextCursorPosition = agentMention.start + replacement.length + 1;
+
+    setForm((current) => ({
+      ...current,
+      instructions: nextInstructions,
+    }));
+    setAgentMention(null);
+
+    window.setTimeout(() => {
+      instructionsRef.current?.focus();
+      instructionsRef.current?.setSelectionRange(
+        nextCursorPosition,
+        nextCursorPosition,
+      );
+    }, 0);
+  }
+
+  function onInstructionsKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!agentMention) {
+      return;
+    }
+
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setAgentMention(null);
+      return;
+    }
+
+    if (agentMentionOptions.length === 0) {
+      return;
+    }
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setAgentMentionIndex((current) => (current + 1) % agentMentionOptions.length);
+      return;
+    }
+
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setAgentMentionIndex(
+        (current) =>
+          (current - 1 + agentMentionOptions.length) % agentMentionOptions.length,
+      );
+      return;
+    }
+
+    if (event.key === "Enter") {
+      event.preventDefault();
+      insertAgentMention(agentMentionOptions[agentMentionIndex] ?? agentMentionOptions[0]);
+    }
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -506,17 +625,77 @@ export function AgentManager() {
           <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
             System Instructions
           </span>
-          <textarea
-            className="min-h-56 resize-y rounded-md border border-zinc-300 bg-white px-3 py-3 text-sm leading-6 text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
-            onChange={(event) =>
-              setForm((current) => ({
-                ...current,
-                instructions: event.target.value,
-              }))
-            }
-            required
-            value={form.instructions}
-          />
+          <div className="relative">
+            <textarea
+              className="min-h-56 w-full resize-y rounded-md border border-zinc-300 bg-white px-3 py-3 text-sm leading-6 text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
+              onBlur={() => window.setTimeout(() => setAgentMention(null), 120)}
+              onChange={(event) =>
+                updateInstructions(event.target.value, event.target.selectionStart)
+              }
+              onClick={(event) =>
+                {
+                  setAgentMention(
+                    getAgentMentionState(
+                      event.currentTarget.value,
+                      event.currentTarget.selectionStart,
+                    ),
+                  );
+                  setAgentMentionIndex(0);
+                }
+              }
+              onKeyUp={(event) =>
+                setAgentMention(
+                  getAgentMentionState(
+                    event.currentTarget.value,
+                    event.currentTarget.selectionStart,
+                  ),
+                )
+              }
+              onKeyDown={onInstructionsKeyDown}
+              ref={instructionsRef}
+              required
+              value={form.instructions}
+            />
+            {agentMention ? (
+              <div className="absolute left-3 right-3 top-full z-20 mt-2 overflow-hidden rounded-md border border-zinc-200 bg-white shadow-lg dark:border-zinc-800 dark:bg-zinc-950">
+                {agentMentionOptions.length > 0 ? (
+                  agentMentionOptions.map((agent, index) => (
+                    <button
+                      className={`flex w-full items-start justify-between gap-3 px-3 py-2 text-left text-sm transition-colors ${
+                        index === agentMentionIndex
+                          ? "bg-zinc-100 dark:bg-zinc-900"
+                          : "hover:bg-zinc-50 dark:hover:bg-zinc-900"
+                      }`}
+                      key={agent.id}
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        insertAgentMention(agent);
+                      }}
+                      type="button"
+                    >
+                      <span className="min-w-0">
+                        <span className="block font-medium text-zinc-950 dark:text-zinc-50">
+                          {agent.name}
+                        </span>
+                        {agent.description ? (
+                          <span className="mt-1 line-clamp-1 block text-xs text-zinc-500">
+                            {agent.description}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="shrink-0 font-mono text-xs text-zinc-500">
+                        @agent:{agent.slug}
+                      </span>
+                    </button>
+                  ))
+                ) : (
+                  <p className="px-3 py-2 text-sm text-zinc-500">
+                    没有匹配的 Agent
+                  </p>
+                )}
+              </div>
+            ) : null}
+          </div>
         </label>
 
         <section className="grid gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
