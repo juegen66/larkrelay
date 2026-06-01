@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import type { AgentExecutionOptionsBase } from "@mastra/core/agent";
+import type { MastraModelOutput } from "@mastra/core/stream";
 
 import { mastra } from "@/mastra";
 import { createUserDefinedAgent } from "@/mastra/agents/user-defined-agent";
@@ -27,6 +28,10 @@ type RunnableAgent = {
     input: string,
     options?: AgentExecutionOptionsBase<unknown>,
   ) => Promise<{ text: string }>;
+  stream: (
+    input: string,
+    options?: AgentExecutionOptionsBase<unknown>,
+  ) => Promise<MastraModelOutput<unknown>>;
 };
 
 export type ResolvedFeishuAgent = {

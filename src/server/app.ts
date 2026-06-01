@@ -2,6 +2,9 @@ import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { auth } from "@clerk/nextjs/server";
+import { RequestContext } from "@mastra/core/request-context";
+import { createTextStreamResponse } from "ai";
+import type { UIMessage } from "ai";
 import { z } from "zod";
 
 import {
@@ -19,6 +22,7 @@ import {
   isAgentReferenceValidationError,
   validateAgentReferences,
 } from "@/server/agents/agent-references";
+import { resolveFeishuAgentRoute } from "@/server/agents/feishu-agent-router";
 import {
   getStoredFeishuCredentialByClerkId,
   toPublicFeishuCredential,
@@ -88,6 +92,10 @@ const userAgentInputSchema = z.object({
 
 const mcpCustomHeadersSchema = z.record(z.string(), z.string()).default({});
 
+const chatRequestSchema = z.object({
+  messages: z.array(z.custom<UIMessage>()).min(1),
+});
+
 const mcpServerInputSchema = z
   .object({
     name: z.string().trim().min(1, "MCP 名称不能为空").max(80),
@@ -143,6 +151,22 @@ function parseNumericId(value: string) {
   }
 
   return id;
+}
+
+function getMessageText(message: UIMessage) {
+  return message.parts
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("")
+    .trim();
+}
+
+function getLatestUserMessageText(messages: UIMessage[]) {
+  const latestUserMessage = [...messages]
+    .reverse()
+    .find((message) => message.role === "user");
+
+  return latestUserMessage ? getMessageText(latestUserMessage) : "";
 }
 
 async function listUserAgents(clerkId: string) {
@@ -280,6 +304,56 @@ app.get("/health/db", async (c) => {
     const message =
       error instanceof Error ? error.message : "database unreachable";
     return c.json({ ok: false, error: message }, 503);
+  }
+});
+
+app.post("/chat", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    const body = chatRequestSchema.parse(await c.req.json());
+    const text = getLatestUserMessageText(body.messages);
+
+    if (!text) {
+      return c.json({ error: "消息不能为空" }, 400);
+    }
+
+    const route = await resolveFeishuAgentRoute({
+      clerkId,
+      chatId: "web-sidebar",
+      text,
+    });
+    const stream = await route.agent.stream(route.inputText, {
+      requestContext: new RequestContext([
+        ["clerkId", clerkId],
+        ["source", "web-sidebar"],
+        ["feishuChatId", "web-sidebar"],
+      ]),
+    });
+
+    return createTextStreamResponse({
+      textStream: stream.textStream as unknown as ReadableStream<string>,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);
+    }
+
+    const message = error instanceof Error ? error.message : "chat failed";
+    const status = message === "unauthorized" ? 401 : 500;
+
+    if (status === 500) {
+      console.error("[chat] failed to run agent:", message);
+    }
+
+    return c.json(
+      {
+        error:
+          status === 401
+            ? "请先登录"
+            : "Agent 对话失败，请稍后重试",
+      },
+      status,
+    );
   }
 });
 
