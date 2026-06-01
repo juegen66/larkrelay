@@ -66,6 +66,14 @@ export function FeishuCredentialPanel() {
     return url.toString();
   }, [form.appId]);
 
+  const oauthRedirectUri = useMemo(() => {
+    if (typeof window === "undefined") {
+      return "";
+    }
+
+    return `${window.location.origin}/api/feishu/oauth/callback`;
+  }, []);
+
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
@@ -178,6 +186,17 @@ export function FeishuCredentialPanel() {
             </p>
             <p className="mt-2 break-all font-mono text-sm text-zinc-800 dark:text-zinc-200">
               {callbackUrl}
+            </p>
+          </div>
+        ) : null}
+
+        {oauthRedirectUri ? (
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 dark:border-zinc-800 dark:bg-black">
+            <p className="text-xs font-medium uppercase text-zinc-500">
+              OAuth 重定向 URL（开放平台配置）
+            </p>
+            <p className="mt-2 break-all font-mono text-sm text-zinc-800 dark:text-zinc-200">
+              {oauthRedirectUri}
             </p>
           </div>
         ) : null}

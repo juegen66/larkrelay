@@ -19,6 +19,10 @@ import {
   userAgents,
 } from "@/server/db/schema";
 import {
+  listAgentIdsByCapabilityGroup,
+  syncCapabilityGroupAgentLinks,
+} from "@/server/agents/capability-links";
+import {
   isAgentReferenceValidationError,
   validateAgentReferences,
 } from "@/server/agents/agent-references";
@@ -44,7 +48,9 @@ import {
   deleteUserMcpServer,
   listInstalledMcpServerIdsByAgent,
   listUserMcpServers,
+  listUserMcpServersWithAgentLinks,
   replaceAgentMcpServers,
+  syncMcpServerAgentLinks,
   updateUserMcpServer,
   validateUserMcpServer,
 } from "@/server/mcp";
@@ -95,6 +101,29 @@ const mcpCustomHeadersSchema = z.record(z.string(), z.string()).default({});
 const chatRequestSchema = z.object({
   messages: z.array(z.custom<UIMessage>()).min(1),
 });
+
+const resourceAgentLinksSchema = z.object({
+  agentIds: z
+    .array(z.number().int().positive())
+    .default([])
+    .transform((ids) => [...new Set(ids)]),
+});
+
+function toAgentSummaryList(agents: Awaited<ReturnType<typeof listUserAgents>>) {
+  return agents.map((agent) => ({
+    id: agent.id,
+    slug: agent.slug,
+    name: agent.name,
+  }));
+}
+
+async function getMcpServersPayload(clerkId: string) {
+  const agents = await listUserAgents(clerkId);
+  return {
+    mcpServers: await listUserMcpServersWithAgentLinks(clerkId),
+    agents: toAgentSummaryList(agents),
+  };
+}
 
 const mcpServerInputSchema = z
   .object({
@@ -443,12 +472,12 @@ app.get("/feishu/oauth/callback", async (c) => {
       redirectUri: getFeishuOauthRedirectUri(c),
     });
 
-    return c.redirect(`${getRequestOrigin(c)}/agents?feishu_oauth=success`);
+    return c.redirect(`${getRequestOrigin(c)}/feishu?feishu_oauth=success`);
   } catch (error) {
     const message = error instanceof Error ? error.message : "OAuth failed";
     console.error("[feishu] oauth callback failed:", message);
     return c.redirect(
-      `${getRequestOrigin(c)}/agents?feishu_oauth=error`,
+      `${getRequestOrigin(c)}/feishu?feishu_oauth=error`,
     );
   }
 });
@@ -684,11 +713,80 @@ app.delete("/agents/:id", async (c) => {
 app.get("/mcp/servers", async (c) => {
   try {
     const clerkId = await getSignedInUserId();
+    return c.json(await getMcpServersPayload(clerkId));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "unauthorized";
+    const status = message === "unauthorized" ? 401 : 500;
+    return c.json({ error: status === 401 ? "请先登录" : message }, status);
+  }
+});
+
+app.put("/mcp/servers/:id/agents", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    const id = parseNumericId(c.req.param("id"));
+    const body = resourceAgentLinksSchema.parse(await c.req.json());
+    await syncMcpServerAgentLinks(clerkId, id, body.agentIds);
+
+    return c.json(await getMcpServersPayload(clerkId));
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);
+    }
+
+    const message = error instanceof Error ? error.message : "update failed";
+    const status =
+      message === "unauthorized"
+        ? 401
+        : message === "mcp server not found"
+          ? 404
+          : 500;
+    return c.json({ error: status === 401 ? "请先登录" : message }, status);
+  }
+});
+
+app.get("/feishu/capability-links", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    const agents = await listUserAgents(clerkId);
+    const feishuDocsAgentIds = await listAgentIdsByCapabilityGroup(
+      clerkId,
+      "feishu_docs",
+    );
+
     return c.json({
-      mcpServers: await listUserMcpServers(clerkId),
+      agents: toAgentSummaryList(agents),
+      feishuDocsAgentIds,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "unauthorized";
+    const status = message === "unauthorized" ? 401 : 500;
+    return c.json({ error: status === 401 ? "请先登录" : message }, status);
+  }
+});
+
+app.put("/feishu/capability-links", async (c) => {
+  try {
+    const clerkId = await getSignedInUserId();
+    const body = resourceAgentLinksSchema.parse(await c.req.json());
+    await syncCapabilityGroupAgentLinks(clerkId, "feishu_docs", body.agentIds);
+
+    const agents = await listUserAgents(clerkId);
+    const feishuDocsAgentIds = await listAgentIdsByCapabilityGroup(
+      clerkId,
+      "feishu_docs",
+    );
+
+    return c.json({
+      agents: toAgentSummaryList(agents),
+      feishuDocsAgentIds,
+    });
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);
+    }
+
+    const message = error instanceof Error ? error.message : "update failed";
     const status = message === "unauthorized" ? 401 : 500;
     return c.json({ error: status === 401 ? "请先登录" : message }, status);
   }
@@ -700,12 +798,7 @@ app.post("/mcp/servers", async (c) => {
     const body = mcpServerInputSchema.parse(await c.req.json());
     await createUserMcpServer(clerkId, body);
 
-    return c.json(
-      {
-        mcpServers: await listUserMcpServers(clerkId),
-      },
-      201,
-    );
+    return c.json(await getMcpServersPayload(clerkId), 201);
   } catch (error) {
     if (error instanceof z.ZodError) {
       return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);
@@ -728,9 +821,7 @@ app.put("/mcp/servers/:id", async (c) => {
       return c.json({ error: "mcp server not found" }, 404);
     }
 
-    return c.json({
-      mcpServers: await listUserMcpServers(clerkId),
-    });
+    return c.json(await getMcpServersPayload(clerkId));
   } catch (error) {
     if (error instanceof z.ZodError) {
       return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);
@@ -748,9 +839,7 @@ app.delete("/mcp/servers/:id", async (c) => {
     const id = parseNumericId(c.req.param("id"));
     await deleteUserMcpServer(clerkId, id);
 
-    return c.json({
-      mcpServers: await listUserMcpServers(clerkId),
-    });
+    return c.json(await getMcpServersPayload(clerkId));
   } catch (error) {
     const message = error instanceof Error ? error.message : "delete failed";
     const status = message === "unauthorized" ? 401 : 500;
@@ -766,7 +855,7 @@ app.post("/mcp/servers/:id/validate", async (c) => {
 
     return c.json({
       validation: result,
-      mcpServers: await listUserMcpServers(clerkId),
+      ...(await getMcpServersPayload(clerkId)),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "validate failed";

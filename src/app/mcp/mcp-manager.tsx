@@ -3,6 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
+import {
+  MultiSelectDropdown,
+  type MultiSelectOption,
+} from "@/components/multi-select-dropdown";
+
 type McpServer = {
   id: number;
   name: string;
@@ -16,10 +21,18 @@ type McpServer = {
   lastValidationError: string | null;
   createdAt: string;
   updatedAt: string;
+  linkedAgentIds?: number[];
+};
+
+type AgentSummary = {
+  id: number;
+  slug: string;
+  name: string;
 };
 
 type McpServersResponse = {
   mcpServers: McpServer[];
+  agents?: AgentSummary[];
   validation?: {
     ok: boolean;
     toolCount: number;
@@ -75,19 +88,43 @@ function parseCustomHeaders(input: string) {
   );
 }
 
+function applyMcpPayload(
+  data: McpServersResponse,
+  setServers: (servers: McpServer[]) => void,
+  setAgents: (agents: AgentSummary[]) => void,
+) {
+  setServers(data.mcpServers);
+  if (data.agents) {
+    setAgents(data.agents);
+  }
+}
+
 export function McpManager() {
   const [servers, setServers] = useState<McpServer[]>([]);
+  const [agents, setAgents] = useState<AgentSummary[]>([]);
+  const [linkedAgentIds, setLinkedAgentIds] = useState<number[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [form, setForm] = useState<McpForm>(emptyForm);
   const [validationSummary, setValidationSummary] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [isLinkingAgents, setIsLinkingAgents] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const selectedServer = useMemo(
     () => servers.find((server) => server.id === selectedId) ?? null,
     [servers, selectedId],
+  );
+
+  const agentOptions = useMemo<MultiSelectOption[]>(
+    () =>
+      agents.map((agent) => ({
+        id: agent.id,
+        label: agent.name,
+        description: `@agent:${agent.slug}`,
+      })),
+    [agents],
   );
 
   useEffect(() => {
@@ -107,10 +144,11 @@ export function McpManager() {
           return;
         }
 
-        setServers(data.mcpServers);
+        applyMcpPayload(data, setServers, setAgents);
         if (data.mcpServers[0]) {
           setSelectedId(data.mcpServers[0].id);
           setForm(toForm(data.mcpServers[0]));
+          setLinkedAgentIds(data.mcpServers[0].linkedAgentIds ?? []);
         }
       } catch {
         if (!ignore) {
@@ -133,6 +171,7 @@ export function McpManager() {
   function startCreate() {
     setSelectedId(null);
     setForm(emptyForm);
+    setLinkedAgentIds([]);
     setValidationSummary(null);
     setError(null);
     setMessage(null);
@@ -141,9 +180,44 @@ export function McpManager() {
   function selectServer(server: McpServer) {
     setSelectedId(server.id);
     setForm(toForm(server));
+    setLinkedAgentIds(server.linkedAgentIds ?? []);
     setValidationSummary(null);
     setError(null);
     setMessage(null);
+  }
+
+  async function saveAgentLinks(nextAgentIds: number[]) {
+    if (!selectedServer) {
+      return;
+    }
+
+    setIsLinkingAgents(true);
+    setError(null);
+    setMessage(null);
+
+    try {
+      const response = await fetch(`/api/mcp/servers/${selectedServer.id}/agents`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ agentIds: nextAgentIds }),
+      });
+      const data = (await response.json()) as McpServersResponse | { error: string };
+
+      if (!response.ok || "error" in data) {
+        setError("error" in data ? data.error : "更新 Agent 关联失败");
+        return;
+      }
+
+      applyMcpPayload(data, setServers, setAgents);
+      const updatedServer =
+        data.mcpServers.find((server) => server.id === selectedServer.id) ?? null;
+      setLinkedAgentIds(updatedServer?.linkedAgentIds ?? nextAgentIds);
+      setMessage("Agent 关联已更新");
+    } catch {
+      setError("更新 Agent 关联失败，请稍后重试");
+    } finally {
+      setIsLinkingAgents(false);
+    }
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -181,13 +255,14 @@ export function McpManager() {
         return;
       }
 
-      setServers(data.mcpServers);
+      applyMcpPayload(data, setServers, setAgents);
       const savedServer =
         data.mcpServers.find((server) => server.serverUrl === payload.serverUrl) ??
         data.mcpServers[0] ??
         null;
       setSelectedId(savedServer?.id ?? null);
       setForm(savedServer ? toForm(savedServer) : emptyForm);
+      setLinkedAgentIds(savedServer?.linkedAgentIds ?? []);
       setMessage(selectedServer ? "MCP 连接已更新" : "MCP 连接已创建");
     } catch {
       setError("保存失败，请稍后重试");
@@ -217,10 +292,11 @@ export function McpManager() {
         return;
       }
 
-      setServers(data.mcpServers);
+      applyMcpPayload(data, setServers, setAgents);
       const nextServer = data.mcpServers[0] ?? null;
       setSelectedId(nextServer?.id ?? null);
       setForm(nextServer ? toForm(nextServer) : emptyForm);
+      setLinkedAgentIds(nextServer?.linkedAgentIds ?? []);
       setMessage("MCP 连接已删除");
     } catch {
       setError("删除失败，请稍后重试");
@@ -250,11 +326,12 @@ export function McpManager() {
         return;
       }
 
-      setServers(data.mcpServers);
+      applyMcpPayload(data, setServers, setAgents);
       const nextServer =
         data.mcpServers.find((server) => server.id === selectedServer.id) ?? null;
       if (nextServer) {
         setForm(toForm(nextServer));
+        setLinkedAgentIds(nextServer.linkedAgentIds ?? []);
       }
       setValidationSummary(
         data.validation?.ok
@@ -445,6 +522,35 @@ export function McpManager() {
             value={form.description}
           />
         </label>
+
+        {selectedServer ? (
+          <section className="grid gap-2 rounded-md border border-zinc-200 p-4 dark:border-zinc-800">
+            <div>
+              <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+                关联 Agent
+              </p>
+              <p className="mt-1 text-sm leading-6 text-zinc-500">
+                选择安装此 MCP 连接的 Agent，等同于在 Agent 页勾选对应 MCP。
+              </p>
+            </div>
+            {agents.length === 0 ? (
+              <p className="text-sm text-zinc-500">还没有 Agent 可关联。</p>
+            ) : (
+              <MultiSelectDropdown
+                disabled={isLinkingAgents}
+                emptyLabel="未关联 Agent"
+                menuLabel="选择 Agent"
+                onChange={(nextIds) => {
+                  setLinkedAgentIds(nextIds);
+                  void saveAgentLinks(nextIds);
+                }}
+                options={agentOptions}
+                selectedIds={linkedAgentIds}
+                triggerLabel="关联 Agent"
+              />
+            )}
+          </section>
+        ) : null}
 
         {form.authType === "bearer_token" ? (
           <label className="flex flex-col gap-2">

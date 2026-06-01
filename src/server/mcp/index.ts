@@ -331,6 +331,86 @@ export async function listInstalledMcpServerIdsByAgent(clerkId: string) {
   }, {});
 }
 
+export async function listAgentIdsByMcpServer(clerkId: string) {
+  const rows = await db
+    .select({
+      agentId: agentMcpServers.agentId,
+      mcpServerId: agentMcpServers.mcpServerId,
+    })
+    .from(agentMcpServers)
+    .where(and(eq(agentMcpServers.clerkId, clerkId), eq(agentMcpServers.isActive, true)));
+
+  return rows.reduce<Record<number, number[]>>((acc, row) => {
+    acc[row.mcpServerId] ??= [];
+    acc[row.mcpServerId]?.push(row.agentId);
+    return acc;
+  }, {});
+}
+
+export type PublicMcpServerWithAgents = PublicMcpServer & {
+  linkedAgentIds: number[];
+};
+
+export async function listUserMcpServersWithAgentLinks(clerkId: string) {
+  const servers = await listUserMcpServers(clerkId);
+  const agentIdsByMcpServer = await listAgentIdsByMcpServer(clerkId);
+
+  return servers.map((server) => ({
+    ...server,
+    linkedAgentIds: agentIdsByMcpServer[server.id] ?? [],
+  }));
+}
+
+export async function syncMcpServerAgentLinks(
+  clerkId: string,
+  mcpServerId: number,
+  agentIds: number[],
+) {
+  const [server] = await db
+    .select({ id: userMcpServers.id })
+    .from(userMcpServers)
+    .where(
+      and(
+        eq(userMcpServers.clerkId, clerkId),
+        eq(userMcpServers.id, mcpServerId),
+        eq(userMcpServers.isActive, true),
+      ),
+    )
+    .limit(1);
+
+  if (!server) {
+    throw new Error("mcp server not found");
+  }
+
+  const installedByAgent = await listInstalledMcpServerIdsByAgent(clerkId);
+  const targetAgentIds = new Set(agentIds);
+  const affectedAgentIds = new Set<number>([
+    ...agentIds,
+    ...Object.entries(installedByAgent)
+      .filter(([, mcpIds]) => mcpIds.includes(mcpServerId))
+      .map(([agentId]) => Number(agentId)),
+  ]);
+
+  for (const agentId of affectedAgentIds) {
+    const currentIds = installedByAgent[agentId] ?? [];
+    const shouldHave = targetAgentIds.has(agentId);
+    const has = currentIds.includes(mcpServerId);
+
+    if (shouldHave && !has) {
+      await replaceAgentMcpServers(clerkId, agentId, [...currentIds, mcpServerId]);
+      continue;
+    }
+
+    if (!shouldHave && has) {
+      await replaceAgentMcpServers(
+        clerkId,
+        agentId,
+        currentIds.filter((id) => id !== mcpServerId),
+      );
+    }
+  }
+}
+
 export async function replaceAgentMcpServers(
   clerkId: string,
   agentId: number,

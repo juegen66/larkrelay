@@ -38,3 +38,5 @@ Pull requests should include a short description, verification steps (`pnpm lint
 ## Security & Configuration Tips
 
 Copy `env.example` when setting up local variables. Do not commit secrets, Clerk keys, database URLs, Feishu credentials, or OpenAI API keys. Treat webhook handlers and agent prompts as externally reachable surfaces: validate payloads and avoid logging sensitive data.
+
+可以使用shadcn ui组件需要使用shadcn

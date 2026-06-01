@@ -46,6 +46,12 @@ export default function RootLayout({
               <div className="flex items-center gap-3">
                 <Show when="signed-in">
                   <Link
+                    href="/feishu"
+                    className="rounded-md px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
+                  >
+                    飞书
+                  </Link>
+                  <Link
                     href="/agents"
                     className="rounded-md px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
                   >

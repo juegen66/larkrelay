@@ -1,8 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { FormEvent, KeyboardEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import Link from "next/link";
+
+import { AgentInstructionsEditor } from "@/components/agent-instructions-editor";
+import {
+  MultiSelectDropdown,
+  type MultiSelectOption,
+} from "@/components/multi-select-dropdown";
 
 type ScopeType = "command" | "chat" | "user" | "default";
 
@@ -53,25 +59,6 @@ type McpServer = {
   updatedAt: string;
 };
 
-type FeishuOAuthStatus =
-  | { connected: false }
-  | {
-      connected: true;
-      appId: string;
-      feishuUserId: string | null;
-      openId: string | null;
-      unionId: string | null;
-      scope: string | null;
-      expiresAt: string;
-      updatedAt: string;
-    };
-
-type FeishuOAuthResponse = FeishuOAuthStatus | { error: string };
-
-function isFeishuOAuthStatus(data: FeishuOAuthResponse): data is FeishuOAuthStatus {
-  return !("error" in data);
-};
-
 type AgentForm = {
   slug: string;
   name: string;
@@ -83,12 +70,6 @@ type AgentForm = {
   isDefault: boolean;
   capabilityGroups: string[];
   installedMcpServerIds: number[];
-};
-
-type AgentMentionState = {
-  start: number;
-  end: number;
-  query: string;
 };
 
 const emptyForm: AgentForm = {
@@ -165,61 +146,41 @@ function routeLabel(route: AgentRoute) {
   return `${labels[route.scopeType]} · ${route.scopeValue}`;
 }
 
-function getAgentMentionState(value: string, cursorPosition: number) {
-  const prefix = value.slice(0, cursorPosition);
-  const match = prefix.match(/(^|\s)\/([a-zA-Z0-9_-]*)$/);
-
-  if (!match || match.index === undefined) {
-    return null;
-  }
-
-  return {
-    start: match.index + match[1].length,
-    end: cursorPosition,
-    query: match[2].toLowerCase(),
-  };
-}
-
 export function AgentManager() {
-  const instructionsRef = useRef<HTMLTextAreaElement | null>(null);
   const [agents, setAgents] = useState<UserAgent[]>([]);
   const [capabilityGroups, setCapabilityGroups] = useState<CapabilityGroup[]>([]);
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
-  const [feishuOAuthStatus, setFeishuOAuthStatus] =
-    useState<FeishuOAuthStatus | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [form, setForm] = useState<AgentForm>(emptyForm);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [agentMention, setAgentMention] = useState<AgentMentionState | null>(null);
-  const [agentMentionIndex, setAgentMentionIndex] = useState(0);
-
   const selectedAgent = useMemo(
     () => agents.find((agent) => agent.id === selectedId) ?? null,
     [agents, selectedId],
   );
 
-  const agentMentionOptions = useMemo(() => {
-    if (!agentMention) {
-      return [];
-    }
+  const mcpSelectOptions = useMemo<MultiSelectOption[]>(
+    () =>
+      mcpServers.map((server) => ({
+        id: server.id,
+        label: server.name,
+        badge: server.lastValidationStatus,
+      })),
+    [mcpServers],
+  );
 
-    const query = agentMention.query;
-    return agents
-      .filter((agent) => agent.id !== selectedId)
-      .filter((agent) => {
-        if (!query) {
-          return true;
-        }
-
-        return [agent.slug, agent.name, agent.description ?? ""].some((value) =>
-          value.toLowerCase().includes(query),
-        );
-      })
-      .slice(0, 8);
-  }, [agentMention, agents, selectedId]);
+  const capabilitySelectOptions = useMemo<MultiSelectOption<string>[]>(
+    () =>
+      capabilityGroups.map((group) => ({
+        id: group.key,
+        label: group.name,
+        description: group.description,
+        badge: group.requiresFeishuUserAuth ? "需授权" : undefined,
+      })),
+    [capabilityGroups],
+  );
 
   useEffect(() => {
     let ignore = false;
@@ -263,31 +224,6 @@ export function AgentManager() {
     };
   }, []);
 
-  useEffect(() => {
-    let ignore = false;
-
-    async function loadFeishuOAuthStatus() {
-      try {
-        const response = await fetch("/api/feishu/oauth/status");
-        const data = (await response.json()) as FeishuOAuthResponse;
-
-        if (!ignore && response.ok && isFeishuOAuthStatus(data)) {
-          setFeishuOAuthStatus(data);
-        }
-      } catch {
-        if (!ignore) {
-          setFeishuOAuthStatus({ connected: false });
-        }
-      }
-    }
-
-    void loadFeishuOAuthStatus();
-
-    return () => {
-      ignore = true;
-    };
-  }, []);
-
   function startCreate() {
     setSelectedId(null);
     setForm(emptyForm);
@@ -300,81 +236,6 @@ export function AgentManager() {
     setForm(toForm(agent));
     setError(null);
     setMessage(null);
-    setAgentMention(null);
-  }
-
-  function updateInstructions(value: string, cursorPosition: number) {
-    setForm((current) => ({
-      ...current,
-      instructions: value,
-    }));
-    setAgentMention(getAgentMentionState(value, cursorPosition));
-    setAgentMentionIndex(0);
-  }
-
-  function insertAgentMention(agent: UserAgent) {
-    if (!agentMention) {
-      return;
-    }
-
-    const replacement = `@agent:${agent.slug}`;
-    const nextInstructions = [
-      form.instructions.slice(0, agentMention.start),
-      replacement,
-      " ",
-      form.instructions.slice(agentMention.end),
-    ].join("");
-    const nextCursorPosition = agentMention.start + replacement.length + 1;
-
-    setForm((current) => ({
-      ...current,
-      instructions: nextInstructions,
-    }));
-    setAgentMention(null);
-
-    window.setTimeout(() => {
-      instructionsRef.current?.focus();
-      instructionsRef.current?.setSelectionRange(
-        nextCursorPosition,
-        nextCursorPosition,
-      );
-    }, 0);
-  }
-
-  function onInstructionsKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (!agentMention) {
-      return;
-    }
-
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setAgentMention(null);
-      return;
-    }
-
-    if (agentMentionOptions.length === 0) {
-      return;
-    }
-
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setAgentMentionIndex((current) => (current + 1) % agentMentionOptions.length);
-      return;
-    }
-
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setAgentMentionIndex(
-        (current) =>
-          (current - 1 + agentMentionOptions.length) % agentMentionOptions.length,
-      );
-      return;
-    }
-
-    if (event.key === "Enter") {
-      event.preventDefault();
-      insertAgentMention(agentMentionOptions[agentMentionIndex] ?? agentMentionOptions[0]);
-    }
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -456,24 +317,6 @@ export function AgentManager() {
     } finally {
       setIsSaving(false);
     }
-  }
-
-  function toggleCapabilityGroup(groupKey: string, checked: boolean) {
-    setForm((current) => ({
-      ...current,
-      capabilityGroups: checked
-        ? [...new Set([...current.capabilityGroups, groupKey])]
-        : current.capabilityGroups.filter((key) => key !== groupKey),
-    }));
-  }
-
-  function toggleMcpServer(serverId: number, checked: boolean) {
-    setForm((current) => ({
-      ...current,
-      installedMcpServerIds: checked
-        ? [...new Set([...current.installedMcpServerIds, serverId])]
-        : current.installedMcpServerIds.filter((id) => id !== serverId),
-    }));
   }
 
   return (
@@ -625,210 +468,90 @@ export function AgentManager() {
           <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
             System Instructions
           </span>
-          <div className="relative">
-            <textarea
-              className="min-h-56 w-full resize-y rounded-md border border-zinc-300 bg-white px-3 py-3 text-sm leading-6 text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
-              onBlur={() => window.setTimeout(() => setAgentMention(null), 120)}
-              onChange={(event) =>
-                updateInstructions(event.target.value, event.target.selectionStart)
-              }
-              onClick={(event) =>
-                {
-                  setAgentMention(
-                    getAgentMentionState(
-                      event.currentTarget.value,
-                      event.currentTarget.selectionStart,
-                    ),
-                  );
-                  setAgentMentionIndex(0);
-                }
-              }
-              onKeyUp={(event) =>
-                setAgentMention(
-                  getAgentMentionState(
-                    event.currentTarget.value,
-                    event.currentTarget.selectionStart,
-                  ),
-                )
-              }
-              onKeyDown={onInstructionsKeyDown}
-              ref={instructionsRef}
-              required
-              value={form.instructions}
-            />
-            {agentMention ? (
-              <div className="absolute left-3 right-3 top-full z-20 mt-2 overflow-hidden rounded-md border border-zinc-200 bg-white shadow-lg dark:border-zinc-800 dark:bg-zinc-950">
-                {agentMentionOptions.length > 0 ? (
-                  agentMentionOptions.map((agent, index) => (
-                    <button
-                      className={`flex w-full items-start justify-between gap-3 px-3 py-2 text-left text-sm transition-colors ${
-                        index === agentMentionIndex
-                          ? "bg-zinc-100 dark:bg-zinc-900"
-                          : "hover:bg-zinc-50 dark:hover:bg-zinc-900"
-                      }`}
-                      key={agent.id}
-                      onMouseDown={(event) => {
-                        event.preventDefault();
-                        insertAgentMention(agent);
-                      }}
-                      type="button"
-                    >
-                      <span className="min-w-0">
-                        <span className="block font-medium text-zinc-950 dark:text-zinc-50">
-                          {agent.name}
-                        </span>
-                        {agent.description ? (
-                          <span className="mt-1 line-clamp-1 block text-xs text-zinc-500">
-                            {agent.description}
-                          </span>
-                        ) : null}
-                      </span>
-                      <span className="shrink-0 font-mono text-xs text-zinc-500">
-                        @agent:{agent.slug}
-                      </span>
-                    </button>
-                  ))
-                ) : (
-                  <p className="px-3 py-2 text-sm text-zinc-500">
-                    没有匹配的 Agent
-                  </p>
-                )}
-              </div>
-            ) : null}
-          </div>
+          <AgentInstructionsEditor
+            agents={agents}
+            excludeAgentId={selectedId}
+            onChange={(instructions) =>
+              setForm((current) => ({ ...current, instructions }))
+            }
+            required
+            value={form.instructions}
+          />
         </label>
 
         <section className="grid gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
                 能力组
               </h3>
               <p className="mt-1 text-sm leading-6 text-zinc-500">
-                为当前 Agent 挂载可调用工具。飞书文档能力需要完成用户授权。
-              </p>
-            </div>
-            <div className="flex flex-col items-start gap-2 sm:items-end">
-              <span
-                className={`rounded-sm px-2 py-1 text-xs ${
-                  feishuOAuthStatus?.connected
-                    ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                    : "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
-                }`}
-              >
-                {feishuOAuthStatus?.connected ? "飞书文档已授权" : "飞书文档未授权"}
-              </span>
-              <Link
-                className="text-sm font-medium text-zinc-900 underline-offset-4 hover:underline dark:text-zinc-50"
-                href="/api/feishu/oauth/start"
-              >
-                {feishuOAuthStatus?.connected ? "重新授权" : "授权飞书文档"}
-              </Link>
-            </div>
-          </div>
-
-          <div className="grid gap-3">
-            {capabilityGroups.map((group) => (
-              <label
-                className="flex items-start gap-3 rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-800"
-                key={group.key}
-              >
-                <input
-                  checked={form.capabilityGroups.includes(group.key)}
-                  className="mt-1 size-4 accent-zinc-900"
-                  onChange={(event) =>
-                    toggleCapabilityGroup(group.key, event.target.checked)
-                  }
-                  type="checkbox"
-                />
-                <span>
-                  <span className="font-medium text-zinc-950 dark:text-zinc-50">
-                    {group.name}
-                  </span>
-                  <span className="mt-1 block leading-6 text-zinc-500">
-                    {group.description}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </section>
-
-        <section className="grid gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
-                已安装 MCP
-              </h3>
-              <p className="mt-1 text-sm leading-6 text-zinc-500">
-                给当前 Agent 挂载用户自定义的远程 MCP 外部能力。
+                从列表中选择要挂载到当前 Agent 的内置能力。
               </p>
             </div>
             <Link
-              className="text-sm font-medium text-zinc-900 underline-offset-4 hover:underline dark:text-zinc-50"
+              className="shrink-0 text-sm font-medium text-zinc-900 underline-offset-4 hover:underline dark:text-zinc-50"
+              href="/feishu"
+            >
+              飞书授权
+            </Link>
+          </div>
+
+          {capabilityGroups.length === 0 ? (
+            <p className="text-sm text-zinc-500">暂无可用能力组。</p>
+          ) : (
+            <MultiSelectDropdown
+              emptyLabel="未启用能力"
+              menuLabel="选择能力组"
+              onChange={(selectedKeys) =>
+                setForm((current) => ({
+                  ...current,
+                  capabilityGroups: selectedKeys,
+                }))
+              }
+              options={capabilitySelectOptions}
+              selectedIds={form.capabilityGroups}
+              triggerLabel="选择能力"
+            />
+          )}
+        </section>
+
+        <section className="grid gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+                MCP 外部能力
+              </h3>
+              <p className="mt-1 text-sm leading-6 text-zinc-500">
+                从列表中选择要挂载到当前 Agent 的 MCP 连接。
+              </p>
+            </div>
+            <Link
+              className="shrink-0 text-sm font-medium text-zinc-900 underline-offset-4 hover:underline dark:text-zinc-50"
               href="/mcp"
             >
-              管理 MCP 连接
+              管理 MCP
             </Link>
           </div>
 
           {mcpServers.length === 0 ? (
-            <p className="rounded-md border border-dashed border-zinc-300 px-4 py-4 text-sm leading-6 text-zinc-500 dark:border-zinc-700">
-              还没有可安装的 MCP 连接，先去 MCP 管理页创建一个远程连接。
+            <p className="text-sm text-zinc-500">
+              还没有 MCP 连接，请先在 MCP 页面创建。
             </p>
           ) : (
-            <div className="grid gap-3">
-              {mcpServers.map((server) => (
-                <label
-                  className="flex items-start gap-3 rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-800"
-                  key={server.id}
-                >
-                  <input
-                    checked={form.installedMcpServerIds.includes(server.id)}
-                    className="mt-1 size-4 accent-zinc-900"
-                    onChange={(event) =>
-                      toggleMcpServer(server.id, event.target.checked)
-                    }
-                    type="checkbox"
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-zinc-950 dark:text-zinc-50">
-                        {server.name}
-                      </span>
-                      <span
-                        className={`rounded-sm px-2 py-1 text-xs ${
-                          server.lastValidationStatus === "success"
-                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                            : server.lastValidationStatus === "error"
-                              ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300"
-                              : "bg-zinc-100 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300"
-                        }`}
-                      >
-                        {server.lastValidationStatus === "success"
-                          ? "连接正常"
-                          : server.lastValidationStatus === "error"
-                            ? "最近校验失败"
-                            : "未校验"}
-                      </span>
-                    </span>
-                    <span className="mt-1 block break-all font-mono text-xs text-zinc-500">
-                      {server.serverUrl}
-                    </span>
-                    {server.description ? (
-                      <span className="mt-2 block leading-6 text-zinc-500">
-                        {server.description}
-                      </span>
-                    ) : null}
-                    {server.lastValidationError ? (
-                      <span className="mt-2 block text-xs leading-5 text-red-600 dark:text-red-400">
-                        {server.lastValidationError}
-                      </span>
-                    ) : null}
-                  </span>
-                </label>
-              ))}
-            </div>
+            <MultiSelectDropdown
+              emptyLabel="未安装 MCP"
+              menuLabel="选择 MCP 连接"
+              onChange={(selectedIds) =>
+                setForm((current) => ({
+                  ...current,
+                  installedMcpServerIds: selectedIds,
+                }))
+              }
+              options={mcpSelectOptions}
+              selectedIds={form.installedMcpServerIds}
+              triggerLabel="选择 MCP"
+            />
           )}
         </section>
 
