@@ -13,7 +13,7 @@ export default function Home() {
             登录与注册已就绪
           </h1>
           <p className="text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            使用 Clerk 预置组件完成邮箱、社交账号登录与注册。你可以访问独立页面，或使用顶部导航栏的弹窗模式。
+            使用 Clerk 预置组件完成邮箱、社交账号登录与注册。点击顶部导航或下方按钮将跳转到独立登录/注册页。
           </p>
         </div>
 
