@@ -15,6 +15,7 @@ import type { UIMessage } from "ai";
 import { z } from "zod";
 
 import {
+  CAPABILITY_GROUP_KEYS,
   getPublicCapabilityGroups,
   isCapabilityGroupKey,
 } from "@/mastra/capabilities";
@@ -117,6 +118,11 @@ const chatRequestSchema = z.object({
 });
 
 const resourceAgentLinksSchema = z.object({
+  groupKey: z
+    .string()
+    .trim()
+    .default("feishu_docs")
+    .refine(isCapabilityGroupKey, "包含不支持的能力组"),
   agentIds: z
     .array(z.number().int().positive())
     .default([])
@@ -142,6 +148,27 @@ async function getMcpServersPayload(clerkId: string) {
   return {
     mcpServers: await listUserMcpServersWithAgentLinks(clerkId),
     agents: toAgentSummaryList(agents),
+  };
+}
+
+async function getFeishuCapabilityLinksPayload(clerkId: string) {
+  const agents = await listUserAgents(clerkId);
+  const entries = await Promise.all(
+    CAPABILITY_GROUP_KEYS.map(async (groupKey) => [
+      groupKey,
+      await listAgentIdsByCapabilityGroup(clerkId, groupKey),
+    ] as const),
+  );
+
+  const capabilityLinks = Object.fromEntries(entries);
+
+  return {
+    agents: toAgentSummaryList(agents),
+    capabilityGroups: getPublicCapabilityGroups().filter((group) =>
+      group.key.startsWith("feishu_"),
+    ),
+    capabilityLinks,
+    feishuDocsAgentIds: capabilityLinks.feishu_docs,
   };
 }
 
@@ -555,7 +582,7 @@ function createAgentBuilderTools(clerkId: string) {
         summary: z.string().min(1).describe("用中文概括即将修改什么"),
         agentId: z.number().int().positive().describe("要修改的 Agent ID"),
         changes: agentChangeSchema.describe(
-          "确认后将合并进现有配置的增量变更，例如仅 { installedMcpServerIds: [1,2] } 或 { capabilityGroups: [\"feishu_docs\"] }",
+          "确认后将合并进现有配置的增量变更，例如仅 { installedMcpServerIds: [1,2] } 或 { capabilityGroups: [\"feishu_docs\", \"feishu_base\"] }",
         ),
       }),
     }),
@@ -613,7 +640,7 @@ async function createAgentBuilderChatResponse(
       "创建新 Agent：当用户明确要求创建且信息足够时，可以直接调用 createAgent。",
       "修改已有 Agent、调整 MCP 绑定或调整飞书能力绑定：必须先调用 requestAgentChangeConfirmation，让用户在前端确认；确认后才调用 updateAgentAfterConfirmation。",
       "修改已有 Agent 时，requestAgentChangeConfirmation 和 updateAgentAfterConfirmation 只传 changes 里的变更字段，不要重复输出完整 instructions。",
-      "绑定飞书文档能力：changes 里设置 capabilityGroups，例如 [\"feishu_docs\"]。绑定 MCP：changes 里设置 installedMcpServerIds，值为 MCP server 的数字 id。",
+      "绑定飞书能力：changes 里设置 capabilityGroups，例如飞书文档是 [\"feishu_docs\"]，飞书多维表格是 [\"feishu_base\"]。绑定 MCP：changes 里设置 installedMcpServerIds，值为 MCP server 的数字 id。",
       "多 Agent 编排：在 instructions 中写入 @agent:slug 可让该 Agent 在运行时将子任务委派给另一个已存在的 Agent（会自动挂成子 Agent 工具）。",
       "写入 @agent:slug 前必须先 listAgentWorkspace 确认目标 slug 存在；不能引用自己，不能形成循环引用。",
       "当用户希望「A 在需要时调用 B」时，在 A 的 instructions 里加入 @agent:B的slug，并说明何时委派。",
@@ -621,6 +648,7 @@ async function createAgentBuilderChatResponse(
       "slug 必须是 2-40 位小写字母、数字、下划线或中划线。若用户没给 slug，请根据名称生成一个可读 slug。",
       "instructions 至少 10 个字符，并应包含角色、边界、输出风格和工具使用策略。",
       "飞书文档能力的 capabilityGroups key 是 feishu_docs。只有当用户需要搜索、读取、创建或追加飞书文档时才绑定。",
+      "飞书多维表格能力的 capabilityGroups key 是 feishu_base。只有当用户需要搜索 Base、读取表/字段/记录，或创建/更新多维表格记录时才绑定。",
       "如果需要了解 MCP 的具体工具名，先调用 inspectMcpServerTools。",
     ].join("\n"),
     messages: modelMessages,
@@ -1098,16 +1126,7 @@ app.put("/mcp/servers/:id/agents", async (c) => {
 app.get("/feishu/capability-links", async (c) => {
   try {
     const clerkId = await getSignedInUserId();
-    const agents = await listUserAgents(clerkId);
-    const feishuDocsAgentIds = await listAgentIdsByCapabilityGroup(
-      clerkId,
-      "feishu_docs",
-    );
-
-    return c.json({
-      agents: toAgentSummaryList(agents),
-      feishuDocsAgentIds,
-    });
+    return c.json(await getFeishuCapabilityLinksPayload(clerkId));
   } catch (error) {
     const message = error instanceof Error ? error.message : "unauthorized";
     const status = message === "unauthorized" ? 401 : 500;
@@ -1119,18 +1138,13 @@ app.put("/feishu/capability-links", async (c) => {
   try {
     const clerkId = await getSignedInUserId();
     const body = resourceAgentLinksSchema.parse(await c.req.json());
-    await syncCapabilityGroupAgentLinks(clerkId, "feishu_docs", body.agentIds);
+    if (!isCapabilityGroupKey(body.groupKey)) {
+      throw new Error("unsupported capability group");
+    }
 
-    const agents = await listUserAgents(clerkId);
-    const feishuDocsAgentIds = await listAgentIdsByCapabilityGroup(
-      clerkId,
-      "feishu_docs",
-    );
+    await syncCapabilityGroupAgentLinks(clerkId, body.groupKey, body.agentIds);
 
-    return c.json({
-      agents: toAgentSummaryList(agents),
-      feishuDocsAgentIds,
-    });
+    return c.json(await getFeishuCapabilityLinksPayload(clerkId));
   } catch (error) {
     if (error instanceof z.ZodError) {
       return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);

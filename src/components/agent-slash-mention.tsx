@@ -252,13 +252,40 @@ export function AgentSlashMentionField({
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    onKeyDown?.(event);
-
-    if (event.defaultPrevented) {
-      return;
-    }
-
     const textarea = event.currentTarget;
+
+    // Handle slash picker before parent onKeyDown (e.g. Enter-to-send).
+    if (mention) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMention(null);
+        setMenuPosition(null);
+        return;
+      }
+
+      if (mentionOptions.length > 0) {
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          setMentionIndex((current) => (current + 1) % mentionOptions.length);
+          return;
+        }
+
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          setMentionIndex(
+            (current) =>
+              (current - 1 + mentionOptions.length) % mentionOptions.length,
+          );
+          return;
+        }
+
+        if (event.key === "Enter" || event.key === "Tab") {
+          event.preventDefault();
+          insertMention(mentionOptions[mentionIndex] ?? mentionOptions[0]);
+          return;
+        }
+      }
+    }
 
     if (
       highlightReferences &&
@@ -278,40 +305,7 @@ export function AgentSlashMentionField({
       }
     }
 
-    if (!mention) {
-      return;
-    }
-
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setMention(null);
-      setMenuPosition(null);
-      return;
-    }
-
-    if (mentionOptions.length === 0) {
-      return;
-    }
-
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setMentionIndex((current) => (current + 1) % mentionOptions.length);
-      return;
-    }
-
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setMentionIndex(
-        (current) =>
-          (current - 1 + mentionOptions.length) % mentionOptions.length,
-      );
-      return;
-    }
-
-    if (event.key === "Enter" || event.key === "Tab") {
-      event.preventDefault();
-      insertMention(mentionOptions[mentionIndex] ?? mentionOptions[0]);
-    }
+    onKeyDown?.(event);
   }
 
   const insertionPreview = formatAgentInsertion(insertFormat, "slug");

@@ -88,7 +88,7 @@ export function FeishuOAuthPanel({ oauthResult }: FeishuOAuthPanelProps) {
   }, [oauthResult]);
 
   async function onDisconnect() {
-    if (!confirm("确定要解除飞书用户授权吗？使用文档能力的 Agent 将无法访问你的飞书文档。")) {
+    if (!confirm("确定要解除飞书用户授权吗？使用飞书能力的 Agent 将无法访问你的飞书文档和多维表格。")) {
       return;
     }
 
@@ -119,10 +119,10 @@ export function FeishuOAuthPanel({ oauthResult }: FeishuOAuthPanelProps) {
       <div className="flex flex-col gap-2 border-b border-zinc-200 pb-5 dark:border-zinc-800">
         <p className="text-sm font-medium text-zinc-500">飞书用户授权</p>
         <h2 className="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-          授权访问你的飞书文档
+          授权访问你的飞书文档和多维表格
         </h2>
         <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-          Agent 使用飞书文档、云文档读写等能力时，需要以你的飞书账号完成 OAuth
+          Agent 使用飞书文档、云文档读写和多维表格能力时，需要以你的飞书账号完成 OAuth
           授权。请先完成上方的应用绑定，再发起用户授权。
         </p>
       </div>
@@ -207,8 +207,9 @@ export function FeishuOAuthPanel({ oauthResult }: FeishuOAuthPanelProps) {
           <div className="mt-5 rounded-lg border border-zinc-200 bg-zinc-50 px-4 py-3 text-sm leading-6 text-zinc-600 dark:border-zinc-800 dark:bg-black dark:text-zinc-400">
             <p className="font-medium text-zinc-800 dark:text-zinc-200">授权说明</p>
             <ul className="mt-2 list-inside list-disc space-y-1">
-              <li>授权后可使用文档读写、评论、媒体上传等飞书文档相关能力</li>
+              <li>授权后可使用文档读写、评论、媒体上传和多维表格记录读写能力</li>
               <li>需要应用已开通对应权限，并在开放平台配置 OAuth 重定向地址</li>
+              <li>如果之前已授权，新增多维表格能力后需要重新授权一次</li>
               <li>Token 过期后会自动刷新；若刷新失败请重新授权</li>
             </ul>
           </div>

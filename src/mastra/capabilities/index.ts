@@ -1,8 +1,9 @@
 import type { ToolsInput } from "@mastra/core/agent";
 
+import { createFeishuBaseTools } from "./feishu-base";
 import { createFeishuDocsTools } from "./feishu-docs";
 
-export const CAPABILITY_GROUP_KEYS = ["feishu_docs"] as const;
+export const CAPABILITY_GROUP_KEYS = ["feishu_docs", "feishu_base"] as const;
 
 export type CapabilityGroupKey = (typeof CAPABILITY_GROUP_KEYS)[number];
 
@@ -24,6 +25,13 @@ export const capabilityGroupRegistry: Record<
     description: "搜索、读取、创建并追加当前用户有权限访问的飞书文档。",
     requiresFeishuUserAuth: true,
     createTools: createFeishuDocsTools,
+  },
+  feishu_base: {
+    key: "feishu_base",
+    name: "飞书多维表格",
+    description: "搜索、读取并写入当前用户有权限访问的飞书多维表格记录。",
+    requiresFeishuUserAuth: true,
+    createTools: createFeishuBaseTools,
   },
 };
 

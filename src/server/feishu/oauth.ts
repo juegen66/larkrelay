@@ -9,7 +9,7 @@ import { getFeishuCredentialByClerkId } from "./credentials";
 
 const FEISHU_AUTH_BASE = "https://accounts.feishu.cn/open-apis/authen/v1";
 const FEISHU_BASE = "https://open.feishu.cn/open-apis";
-const FEISHU_DOC_SCOPES = [
+const FEISHU_USER_SCOPES = [
   "offline_access",
   "docs:doc",
   "docs:doc:readonly",
@@ -32,6 +32,8 @@ const FEISHU_DOC_SCOPES = [
   "drive:drive.metadata:readonly",
   "drive:drive.search:readonly",
   "drive:drive:version",
+  "bitable:app",
+  "bitable:app:readonly",
 ].join(" ");
 
 type FeishuOauthTokenResponse = {
@@ -248,7 +250,7 @@ export async function buildFeishuOauthAuthorizeUrl(input: {
   const url = new URL(`${FEISHU_AUTH_BASE}/authorize`);
   url.searchParams.set("app_id", credential.appId);
   url.searchParams.set("redirect_uri", input.redirectUri);
-  url.searchParams.set("scope", FEISHU_DOC_SCOPES);
+  url.searchParams.set("scope", FEISHU_USER_SCOPES);
   url.searchParams.set("state", input.state);
 
   return url.toString();
@@ -369,7 +371,7 @@ async function refreshFeishuUserAccessToken(token: StoredFeishuUserToken) {
 export async function getFeishuUserAccessToken(clerkId: string) {
   const token = await getStoredFeishuUserToken(clerkId);
   if (!token) {
-    throw new Error("请先授权飞书文档访问权限");
+    throw new Error("请先授权飞书文档/多维表格访问权限");
   }
 
   const usableToken =

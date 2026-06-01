@@ -19,7 +19,7 @@ export function FeishuAuthPage({ oauthResult }: FeishuAuthPageProps) {
           飞书授权与绑定
         </h1>
         <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-          先绑定飞书开放平台应用，再完成用户 OAuth 授权，Agent 才能使用机器人回调与文档能力。
+          先绑定飞书开放平台应用，再完成用户 OAuth 授权，Agent 才能使用机器人回调、文档和多维表格能力。
         </p>
       </div>
 
