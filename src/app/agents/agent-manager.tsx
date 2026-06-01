@@ -1,14 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 
 import { AgentInstructionsEditor } from "@/components/agent-instructions-editor";
 import {
+  ConfigEditorDialog,
+  ConfigGridAddCard,
+  ConfigGridCard,
+} from "@/components/config-grid";
+import {
   MultiSelectDropdown,
   type MultiSelectOption,
 } from "@/components/multi-select-dropdown";
+import { subscribeAgentsChanged } from "@/lib/agents-sync";
 
 type ScopeType = "command" | "chat" | "user" | "default";
 
@@ -65,7 +71,6 @@ type AgentForm = {
   description: string;
   instructions: string;
   command: string;
-  chatId: string;
   userOpenId: string;
   isDefault: boolean;
   capabilityGroups: string[];
@@ -79,7 +84,6 @@ const emptyForm: AgentForm = {
   instructions:
     "你是一个飞书机器人助手。\n\n要求：\n- 用中文简洁回答\n- 不确定时直接说明\n- 不要编造事实",
   command: "",
-  chatId: "",
   userOpenId: "",
   isDefault: false,
   capabilityGroups: [],
@@ -97,7 +101,6 @@ function toForm(agent: UserAgent): AgentForm {
     description: agent.description ?? "",
     instructions: agent.instructions,
     command: getRouteValue(agent, "command"),
-    chatId: getRouteValue(agent, "chat"),
     userOpenId: getRouteValue(agent, "user"),
     isDefault: agent.routes.some((route) => route.scopeType === "default"),
     capabilityGroups: agent.capabilityGroups,
@@ -116,10 +119,6 @@ function buildRoutes(form: AgentForm) {
     });
   }
 
-  if (form.chatId.trim()) {
-    routes.push({ scopeType: "chat", scopeValue: form.chatId.trim(), priority: 20 });
-  }
-
   if (form.userOpenId.trim()) {
     routes.push({
       scopeType: "user",
@@ -135,27 +134,23 @@ function buildRoutes(form: AgentForm) {
   return routes;
 }
 
-function routeLabel(route: AgentRoute) {
-  const labels: Record<ScopeType, string> = {
-    command: "/命令",
-    chat: "群聊",
-    user: "用户",
-    default: "默认",
-  };
-
-  return `${labels[route.scopeType]} · ${route.scopeValue}`;
-}
-
 export function AgentManager() {
   const [agents, setAgents] = useState<UserAgent[]>([]);
   const [capabilityGroups, setCapabilityGroups] = useState<CapabilityGroup[]>([]);
   const [mcpServers, setMcpServers] = useState<McpServer[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [form, setForm] = useState<AgentForm>(emptyForm);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const selectedIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    selectedIdRef.current = selectedId;
+  }, [selectedId]);
+
   const selectedAgent = useMemo(
     () => agents.find((agent) => agent.id === selectedId) ?? null,
     [agents, selectedId],
@@ -185,7 +180,7 @@ export function AgentManager() {
   useEffect(() => {
     let ignore = false;
 
-    async function loadAgents() {
+    async function loadAgents(selectAgentId?: number) {
       try {
         const response = await fetch("/api/agents");
         const data = (await response.json()) as AgentsResponse | { error: string };
@@ -202,9 +197,18 @@ export function AgentManager() {
         setAgents(data.agents);
         setCapabilityGroups(data.capabilityGroups);
         setMcpServers(data.mcpServers);
-        if (data.agents[0]) {
-          setSelectedId(data.agents[0].id);
-          setForm(toForm(data.agents[0]));
+
+        const preferId = selectAgentId ?? selectedIdRef.current;
+        const nextAgent = preferId
+          ? data.agents.find((agent) => agent.id === preferId) ?? null
+          : null;
+
+        if (nextAgent) {
+          setSelectedId(nextAgent.id);
+          setForm(toForm(nextAgent));
+        } else if (!selectedIdRef.current) {
+          setSelectedId(null);
+          setForm(emptyForm);
         }
       } catch {
         if (!ignore) {
@@ -219,21 +223,36 @@ export function AgentManager() {
 
     void loadAgents();
 
+    const unsubscribe = subscribeAgentsChanged((detail) => {
+      if (!ignore) {
+        void loadAgents(detail?.selectAgentId);
+      }
+    });
+
     return () => {
       ignore = true;
+      unsubscribe();
     };
   }, []);
 
-  function startCreate() {
+  function openCreateEditor() {
     setSelectedId(null);
     setForm(emptyForm);
     setError(null);
     setMessage(null);
+    setIsEditorOpen(true);
   }
 
-  function selectAgent(agent: UserAgent) {
+  function openEditEditor(agent: UserAgent) {
     setSelectedId(agent.id);
     setForm(toForm(agent));
+    setError(null);
+    setMessage(null);
+    setIsEditorOpen(true);
+  }
+
+  function closeEditor() {
+    setIsEditorOpen(false);
     setError(null);
     setMessage(null);
   }
@@ -278,6 +297,7 @@ export function AgentManager() {
       setSelectedId(savedAgent?.id ?? null);
       setForm(savedAgent ? toForm(savedAgent) : emptyForm);
       setMessage(selectedAgent ? "Agent 已更新" : "Agent 已创建");
+      setIsEditorOpen(true);
     } catch {
       setError("保存失败，请稍后重试");
     } finally {
@@ -312,6 +332,7 @@ export function AgentManager() {
       setSelectedId(nextAgent?.id ?? null);
       setForm(nextAgent ? toForm(nextAgent) : emptyForm);
       setMessage("Agent 已删除");
+      setIsEditorOpen(false);
     } catch {
       setError("删除失败，请稍后重试");
     } finally {
@@ -319,106 +340,94 @@ export function AgentManager() {
     }
   }
 
-  return (
-    <main className="mx-auto grid w-full max-w-7xl gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
-      <aside className="flex min-h-[calc(100vh-9rem)] flex-col border-r border-zinc-200 pr-0 dark:border-zinc-800 lg:pr-6">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium text-zinc-500">Agent Studio</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-              自定义 Agent
-            </h1>
-          </div>
-          <button
-            className="h-10 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900"
-            onClick={startCreate}
-            type="button"
-          >
-            新建
-          </button>
-        </div>
+  function agentCardBadge(agent: UserAgent) {
+    if (agent.routes.some((route) => route.scopeType === "default")) {
+      return "默认";
+    }
 
-        <div className="mt-6 flex flex-col gap-3">
-          {isLoading ? (
-            <p className="rounded-md border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950">
-              加载中...
-            </p>
-          ) : agents.length === 0 ? (
-            <p className="rounded-md border border-dashed border-zinc-300 px-4 py-6 text-sm leading-6 text-zinc-500 dark:border-zinc-700">
-              还没有 Agent
-            </p>
-          ) : (
-            agents.map((agent) => (
+    if (agent.routes.length > 0) {
+      return "已启用";
+    }
+
+    return undefined;
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-7xl">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-sm font-medium text-zinc-500">Agent Studio</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
+            自定义 Agent
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-500">
+            选择卡片进入配置。列表仅展示名称与简介，详细能力在弹窗中编辑。
+          </p>
+        </div>
+        <button
+          className="h-10 shrink-0 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900"
+          onClick={openCreateEditor}
+          type="button"
+        >
+          新建 Agent
+        </button>
+      </div>
+
+      {isLoading ? (
+        <p className="mt-8 rounded-xl border border-zinc-200 bg-white px-4 py-8 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950">
+          加载中...
+        </p>
+      ) : (
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <ConfigGridAddCard label="新建 Agent" onClick={openCreateEditor} />
+          {agents.map((agent) => (
+            <ConfigGridCard
+              badge={agentCardBadge(agent)}
+              badgeVariant={
+                agent.routes.some((route) => route.scopeType === "default")
+                  ? "success"
+                  : "default"
+              }
+              description={agent.description}
+              iconLabel={agent.name}
+              key={agent.id}
+              onClick={() => openEditEditor(agent)}
+              subtitle={`/${agent.slug}`}
+              title={agent.name}
+            />
+          ))}
+        </div>
+      )}
+
+      <ConfigEditorDialog
+        description={
+          selectedAgent
+            ? "编辑指令、能力组、MCP 与路由规则。"
+            : "创建新的飞书 Agent 配置。"
+        }
+        onOpenChange={(open) => {
+          if (!open) {
+            closeEditor();
+          } else {
+            setIsEditorOpen(true);
+          }
+        }}
+        open={isEditorOpen}
+        title={selectedAgent ? selectedAgent.name : "新建 Agent"}
+      >
+        <form className="grid gap-5" onSubmit={onSubmit}>
+          {selectedAgent ? (
+            <div className="flex justify-end">
               <button
-                key={agent.id}
-                className={`rounded-md border p-4 text-left transition-colors ${
-                  selectedId === agent.id
-                    ? "border-zinc-900 bg-white shadow-sm dark:border-zinc-200 dark:bg-zinc-950"
-                    : "border-zinc-200 bg-transparent hover:bg-white dark:border-zinc-800 dark:hover:bg-zinc-950"
-                }`}
-                onClick={() => selectAgent(agent)}
+                className="h-9 rounded-md border border-red-200 px-3 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
+                disabled={isSaving}
+                onClick={deleteSelectedAgent}
                 type="button"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-medium text-zinc-950 dark:text-zinc-50">
-                      {agent.name}
-                    </p>
-                    <p className="mt-1 font-mono text-xs text-zinc-500">
-                      /{agent.slug}
-                    </p>
-                  </div>
-                  <span className="rounded-sm bg-zinc-100 px-2 py-1 text-xs text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300">
-                    {agent.routes.length}
-                  </span>
-                </div>
-                {agent.description ? (
-                  <p className="mt-3 line-clamp-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-                    {agent.description}
-                  </p>
-                ) : null}
-                {agent.routes.length > 0 ? (
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {agent.routes.map((route) => (
-                      <span
-                        key={route.id}
-                        className="rounded-sm bg-zinc-100 px-2 py-1 text-xs text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300"
-                      >
-                        {routeLabel(route)}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
+                删除 Agent
               </button>
-            ))
-          )}
-        </div>
-      </aside>
-
-      <form
-        className="grid gap-5 rounded-lg border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950 sm:p-6"
-        onSubmit={onSubmit}
-      >
-        <div className="flex flex-col gap-2 border-b border-zinc-200 pb-5 dark:border-zinc-800 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="text-sm font-medium text-zinc-500">
-              {selectedAgent ? "编辑" : "新建"}
-            </p>
-            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-              {selectedAgent?.name ?? "Agent 配置"}
-            </h2>
-          </div>
-          {selectedAgent ? (
-            <button
-              className="h-10 rounded-md border border-red-200 px-4 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
-              disabled={isSaving}
-              onClick={deleteSelectedAgent}
-              type="button"
-            >
-              删除
-            </button>
+            </div>
           ) : null}
-        </div>
 
         <div className="grid gap-4 md:grid-cols-2">
           <label className="flex flex-col gap-2">
@@ -555,7 +564,7 @@ export function AgentManager() {
           )}
         </section>
 
-        <div className="grid gap-4 border-t border-zinc-200 pt-5 dark:border-zinc-800 md:grid-cols-3">
+        <div className="grid gap-4 border-t border-zinc-200 pt-5 dark:border-zinc-800 md:grid-cols-2">
           <label className="flex flex-col gap-2">
             <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
               /命令
@@ -567,20 +576,6 @@ export function AgentManager() {
               }
               placeholder="sales"
               value={form.command}
-            />
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
-              群 Chat ID
-            </span>
-            <input
-              className="h-11 rounded-md border border-zinc-300 bg-white px-3 font-mono text-sm text-zinc-950 outline-none transition-colors focus:border-zinc-900 dark:border-zinc-700 dark:bg-black dark:text-zinc-50"
-              onChange={(event) =>
-                setForm((current) => ({ ...current, chatId: event.target.value }))
-              }
-              placeholder="oc_xxx"
-              value={form.chatId}
             />
           </label>
 
@@ -617,23 +612,24 @@ export function AgentManager() {
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
         {message ? <p className="text-sm text-emerald-700">{message}</p> : null}
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-          <button
-            className="h-11 rounded-md border border-zinc-300 px-5 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
-            onClick={startCreate}
-            type="button"
-          >
-            清空
-          </button>
-          <button
-            className="h-11 rounded-md bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-400 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
-            disabled={isSaving}
-            type="submit"
-          >
-            {isSaving ? "保存中..." : selectedAgent ? "保存修改" : "创建 Agent"}
-          </button>
-        </div>
-      </form>
+          <div className="flex flex-col gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800 sm:flex-row sm:justify-end">
+            <button
+              className="h-11 rounded-md border border-zinc-300 px-5 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
+              onClick={closeEditor}
+              type="button"
+            >
+              取消
+            </button>
+            <button
+              className="h-11 rounded-md bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-400 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
+              disabled={isSaving}
+              type="submit"
+            >
+              {isSaving ? "保存中..." : selectedAgent ? "保存修改" : "创建 Agent"}
+            </button>
+          </div>
+        </form>
+      </ConfigEditorDialog>
     </main>
   );
 }

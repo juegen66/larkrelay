@@ -4,6 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 
 import {
+  ConfigEditorDialog,
+  ConfigGridAddCard,
+  ConfigGridCard,
+} from "@/components/config-grid";
+import {
   MultiSelectDropdown,
   type MultiSelectOption,
 } from "@/components/multi-select-dropdown";
@@ -70,6 +75,14 @@ function toForm(server: McpServer): McpForm {
   };
 }
 
+function formatServerHost(serverUrl: string) {
+  try {
+    return new URL(serverUrl).hostname;
+  } catch {
+    return serverUrl;
+  }
+}
+
 function parseCustomHeaders(input: string) {
   return Object.fromEntries(
     input
@@ -104,6 +117,7 @@ export function McpManager() {
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [linkedAgentIds, setLinkedAgentIds] = useState<number[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [form, setForm] = useState<McpForm>(emptyForm);
   const [validationSummary, setValidationSummary] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -145,11 +159,6 @@ export function McpManager() {
         }
 
         applyMcpPayload(data, setServers, setAgents);
-        if (data.mcpServers[0]) {
-          setSelectedId(data.mcpServers[0].id);
-          setForm(toForm(data.mcpServers[0]));
-          setLinkedAgentIds(data.mcpServers[0].linkedAgentIds ?? []);
-        }
       } catch {
         if (!ignore) {
           setError("读取 MCP 连接失败");
@@ -168,22 +177,31 @@ export function McpManager() {
     };
   }, []);
 
-  function startCreate() {
+  function openCreateEditor() {
     setSelectedId(null);
     setForm(emptyForm);
     setLinkedAgentIds([]);
     setValidationSummary(null);
     setError(null);
     setMessage(null);
+    setIsEditorOpen(true);
   }
 
-  function selectServer(server: McpServer) {
+  function openEditEditor(server: McpServer) {
     setSelectedId(server.id);
     setForm(toForm(server));
     setLinkedAgentIds(server.linkedAgentIds ?? []);
     setValidationSummary(null);
     setError(null);
     setMessage(null);
+    setIsEditorOpen(true);
+  }
+
+  function closeEditor() {
+    setIsEditorOpen(false);
+    setError(null);
+    setMessage(null);
+    setValidationSummary(null);
   }
 
   async function saveAgentLinks(nextAgentIds: number[]) {
@@ -264,6 +282,7 @@ export function McpManager() {
       setForm(savedServer ? toForm(savedServer) : emptyForm);
       setLinkedAgentIds(savedServer?.linkedAgentIds ?? []);
       setMessage(selectedServer ? "MCP 连接已更新" : "MCP 连接已创建");
+      setIsEditorOpen(true);
     } catch {
       setError("保存失败，请稍后重试");
     } finally {
@@ -298,6 +317,7 @@ export function McpManager() {
       setForm(nextServer ? toForm(nextServer) : emptyForm);
       setLinkedAgentIds(nextServer?.linkedAgentIds ?? []);
       setMessage("MCP 连接已删除");
+      setIsEditorOpen(false);
     } catch {
       setError("删除失败，请稍后重试");
     } finally {
@@ -346,118 +366,110 @@ export function McpManager() {
     }
   }
 
-  return (
-    <main className="mx-auto grid w-full max-w-7xl gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
-      <aside className="flex min-h-[calc(100vh-9rem)] flex-col border-r border-zinc-200 pr-0 dark:border-zinc-800 lg:pr-6">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium text-zinc-500">External Tools</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-              MCP 连接
-            </h1>
-          </div>
-          <button
-            className="h-10 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900"
-            onClick={startCreate}
-            type="button"
-          >
-            新建
-          </button>
-        </div>
+  function serverCardBadge(server: McpServer) {
+    if (server.lastValidationStatus === "success") {
+      return "正常";
+    }
 
-        <div className="mt-6 flex flex-col gap-3">
-          {isLoading ? (
-            <p className="rounded-md border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950">
-              加载中...
-            </p>
-          ) : servers.length === 0 ? (
-            <p className="rounded-md border border-dashed border-zinc-300 px-4 py-6 text-sm leading-6 text-zinc-500 dark:border-zinc-700">
-              还没有 MCP 连接
-            </p>
-          ) : (
-            servers.map((server) => (
+    if (server.lastValidationStatus === "error") {
+      return "失败";
+    }
+
+    return "未校验";
+  }
+
+  function serverCardBadgeVariant(server: McpServer) {
+    if (server.lastValidationStatus === "success") {
+      return "success" as const;
+    }
+
+    if (server.lastValidationStatus === "error") {
+      return "error" as const;
+    }
+
+    return "default" as const;
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-7xl">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-sm font-medium text-zinc-500">External Tools</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
+            MCP 连接
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-500">
+            以卡片总览所有连接，点击进入弹窗配置 URL、鉴权与关联 Agent。
+          </p>
+        </div>
+        <button
+          className="h-10 shrink-0 rounded-md bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900"
+          onClick={openCreateEditor}
+          type="button"
+        >
+          新建连接
+        </button>
+      </div>
+
+      {isLoading ? (
+        <p className="mt-8 rounded-xl border border-zinc-200 bg-white px-4 py-8 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950">
+          加载中...
+        </p>
+      ) : (
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <ConfigGridAddCard label="新建 MCP 连接" onClick={openCreateEditor} />
+          {servers.map((server) => (
+            <ConfigGridCard
+              badge={serverCardBadge(server)}
+              badgeVariant={serverCardBadgeVariant(server)}
+              description={server.description}
+              iconLabel={server.name}
+              key={server.id}
+              onClick={() => openEditEditor(server)}
+              subtitle={formatServerHost(server.serverUrl)}
+              title={server.name}
+            />
+          ))}
+        </div>
+      )}
+
+      <ConfigEditorDialog
+        description={
+          selectedServer
+            ? "配置连接地址、鉴权方式，并关联要安装的 Agent。"
+            : "添加新的 MCP 外部工具连接。"
+        }
+        onOpenChange={(open) => {
+          if (!open) {
+            closeEditor();
+          } else {
+            setIsEditorOpen(true);
+          }
+        }}
+        open={isEditorOpen}
+        title={selectedServer ? selectedServer.name : "新建 MCP 连接"}
+      >
+        <form className="grid gap-5" onSubmit={onSubmit}>
+          {selectedServer ? (
+            <div className="flex flex-wrap justify-end gap-3">
               <button
-                key={server.id}
-                className={`rounded-md border p-4 text-left transition-colors ${
-                  selectedId === server.id
-                    ? "border-zinc-900 bg-white shadow-sm dark:border-zinc-200 dark:bg-zinc-950"
-                    : "border-zinc-200 bg-transparent hover:bg-white dark:border-zinc-800 dark:hover:bg-zinc-950"
-                }`}
-                onClick={() => selectServer(server)}
+                className="h-9 rounded-md border border-zinc-300 px-3 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
+                disabled={isSaving}
+                onClick={validateSelectedServer}
                 type="button"
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="font-medium text-zinc-950 dark:text-zinc-50">
-                      {server.name}
-                    </p>
-                    <p className="mt-1 break-all font-mono text-xs text-zinc-500">
-                      {server.serverUrl}
-                    </p>
-                  </div>
-                  <span
-                    className={`rounded-sm px-2 py-1 text-xs ${
-                      server.lastValidationStatus === "success"
-                        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                        : server.lastValidationStatus === "error"
-                          ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300"
-                          : "bg-zinc-100 text-zinc-600 dark:bg-zinc-900 dark:text-zinc-300"
-                    }`}
-                  >
-                    {server.lastValidationStatus === "success"
-                      ? "正常"
-                      : server.lastValidationStatus === "error"
-                        ? "失败"
-                        : "未校验"}
-                  </span>
-                </div>
-                {server.description ? (
-                  <p className="mt-3 line-clamp-2 text-sm leading-6 text-zinc-600 dark:text-zinc-400">
-                    {server.description}
-                  </p>
-                ) : null}
+                测试连接
               </button>
-            ))
-          )}
-        </div>
-      </aside>
-
-      <form
-        className="grid gap-5 rounded-lg border border-zinc-200 bg-white p-5 shadow-sm dark:border-zinc-800 dark:bg-zinc-950 sm:p-6"
-        onSubmit={onSubmit}
-      >
-        <div className="flex flex-col gap-2 border-b border-zinc-200 pb-5 dark:border-zinc-800 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="text-sm font-medium text-zinc-500">
-              {selectedServer ? "编辑" : "新建"}
-            </p>
-            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-              {selectedServer?.name ?? "MCP 连接配置"}
-            </h2>
-          </div>
-          <div className="flex gap-3">
-            {selectedServer ? (
-              <>
-                <button
-                  className="h-10 rounded-md border border-zinc-300 px-4 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
-                  disabled={isSaving}
-                  onClick={validateSelectedServer}
-                  type="button"
-                >
-                  测试连接
-                </button>
-                <button
-                  className="h-10 rounded-md border border-red-200 px-4 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
-                  disabled={isSaving}
-                  onClick={deleteSelectedServer}
-                  type="button"
-                >
-                  删除
-                </button>
-              </>
-            ) : null}
-          </div>
-        </div>
+              <button
+                className="h-9 rounded-md border border-red-200 px-3 text-sm font-medium text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
+                disabled={isSaving}
+                onClick={deleteSelectedServer}
+                type="button"
+              >
+                删除连接
+              </button>
+            </div>
+          ) : null}
 
         <div className="grid gap-4 md:grid-cols-2">
           <label className="flex flex-col gap-2">
@@ -616,23 +628,24 @@ export function McpManager() {
           <p className="text-sm text-zinc-600 dark:text-zinc-300">{validationSummary}</p>
         ) : null}
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:justify-end">
-          <button
-            className="h-11 rounded-md border border-zinc-300 px-5 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
-            onClick={startCreate}
-            type="button"
-          >
-            清空
-          </button>
-          <button
-            className="h-11 rounded-md bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-400 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
-            disabled={isSaving}
-            type="submit"
-          >
-            {isSaving ? "保存中..." : selectedServer ? "保存修改" : "创建连接"}
-          </button>
-        </div>
-      </form>
+          <div className="flex flex-col gap-3 border-t border-zinc-200 pt-5 dark:border-zinc-800 sm:flex-row sm:justify-end">
+            <button
+              className="h-11 rounded-md border border-zinc-300 px-5 text-sm font-medium text-zinc-800 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-900"
+              onClick={closeEditor}
+              type="button"
+            >
+              取消
+            </button>
+            <button
+              className="h-11 rounded-md bg-zinc-900 px-5 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-400 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
+              disabled={isSaving}
+              type="submit"
+            >
+              {isSaving ? "保存中..." : selectedServer ? "保存修改" : "创建连接"}
+            </button>
+          </div>
+        </form>
+      </ConfigEditorDialog>
     </main>
   );
 }

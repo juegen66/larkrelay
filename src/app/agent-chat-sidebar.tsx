@@ -2,15 +2,22 @@
 
 import { Show } from "@clerk/nextjs";
 import { useChat } from "@ai-sdk/react";
-import { TextStreamChatTransport } from "ai";
+import {
+  DefaultChatTransport,
+  lastAssistantMessageIsCompleteWithToolCalls,
+} from "ai";
 import {
   BotIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CheckIcon,
   MessageCircleIcon,
   XIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+
+import { notifyAgentsChanged } from "@/lib/agents-sync";
 
 import {
   Conversation,
@@ -26,19 +33,461 @@ import {
 import { AgentChatComposer } from "@/app/agent-chat-composer";
 import { Button } from "@/components/ui/button";
 
-function getMessageText(parts: Array<{ type: string; text?: string }>) {
+type ChatPart = {
+  type: string;
+  text?: string;
+  state?: string;
+  toolCallId?: string;
+  input?: unknown;
+  output?: unknown;
+  errorText?: string;
+};
+
+type AgentPayload = {
+  slug?: string;
+  name?: string;
+  description?: string | null;
+  instructions?: string;
+  capabilityGroups?: string[];
+  installedMcpServerIds?: number[];
+  routes?: Array<{ scopeType: string; scopeValue: string }>;
+};
+
+type WorkspacePayload = {
+  agents?: Array<{
+    id: number;
+    slug: string;
+    name: string;
+    description?: string | null;
+    capabilityGroups?: string[];
+    installedMcpServerIds?: number[];
+  }>;
+  capabilityGroups?: Array<{ key: string; name: string }>;
+  mcpServers?: Array<{
+    id: number;
+    name: string;
+    lastValidationStatus?: string;
+  }>;
+};
+
+function getMessageText(parts: ChatPart[]) {
   return parts
     .filter((part) => part.type === "text")
     .map((part) => part.text ?? "")
     .join("");
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function readAgentPayload(value: unknown): AgentPayload {
+  return isRecord(value) ? (value as AgentPayload) : {};
+}
+
+function readWorkspace(value: unknown): WorkspacePayload {
+  if (!isRecord(value)) {
+    return {};
+  }
+
+  if (isRecord(value.workspace)) {
+    return value.workspace as WorkspacePayload;
+  }
+
+  return value as WorkspacePayload;
+}
+
+function ToolCard({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="mt-3 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm text-black dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-50">
+      <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
+        {title}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function AgentSummary({ value }: { value: unknown }) {
+  const agent = readAgentPayload(value);
+
+  return (
+    <dl className="space-y-1">
+      <div>
+        <dt className="inline font-medium text-zinc-950 dark:text-zinc-50">
+          名称：
+        </dt>
+        <dd className="inline">{agent.name ?? "未命名"}</dd>
+      </div>
+      <div>
+        <dt className="inline font-medium text-zinc-950 dark:text-zinc-50">
+          slug：
+        </dt>
+        <dd className="inline font-mono">{agent.slug ?? "-"}</dd>
+      </div>
+      {agent.description ? (
+        <div>
+          <dt className="inline font-medium text-zinc-950 dark:text-zinc-50">
+            描述：
+          </dt>
+          <dd className="inline">{agent.description}</dd>
+        </div>
+      ) : null}
+      <div>
+        <dt className="inline font-medium text-zinc-950 dark:text-zinc-50">
+          能力：
+        </dt>
+        <dd className="inline">
+          {agent.capabilityGroups?.length
+            ? agent.capabilityGroups.join(", ")
+            : "无"}
+        </dd>
+      </div>
+      <div>
+        <dt className="inline font-medium text-zinc-950 dark:text-zinc-50">
+          MCP：
+        </dt>
+        <dd className="inline">
+          {agent.installedMcpServerIds?.length
+            ? agent.installedMcpServerIds.join(", ")
+            : "无"}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+function AgentChangeSummary({ value }: { value: unknown }) {
+  const changes = readAgentPayload(value);
+  const entries: Array<{ label: string; content: ReactNode }> = [];
+
+  if (changes.name !== undefined) {
+    entries.push({ label: "名称", content: changes.name });
+  }
+  if (changes.slug !== undefined) {
+    entries.push({
+      label: "slug",
+      content: <span className="font-mono">{changes.slug}</span>,
+    });
+  }
+  if (changes.description !== undefined) {
+    entries.push({
+      label: "描述",
+      content: changes.description || "（清空）",
+    });
+  }
+  if (changes.instructions !== undefined) {
+    const preview =
+      changes.instructions.length > 120
+        ? `${changes.instructions.slice(0, 120)}…`
+        : changes.instructions;
+    entries.push({ label: "指令", content: preview });
+  }
+  if (changes.capabilityGroups !== undefined) {
+    entries.push({
+      label: "能力",
+      content: changes.capabilityGroups.length
+        ? changes.capabilityGroups.join(", ")
+        : "（清空）",
+    });
+  }
+  if (changes.installedMcpServerIds !== undefined) {
+    entries.push({
+      label: "MCP",
+      content: changes.installedMcpServerIds.length
+        ? changes.installedMcpServerIds.join(", ")
+        : "（清空）",
+    });
+  }
+  if (changes.routes !== undefined) {
+    entries.push({
+      label: "路由",
+      content: changes.routes.length
+        ? changes.routes
+            .map((route) => `${route.scopeType}:${route.scopeValue}`)
+            .join("、")
+        : "（清空）",
+    });
+  }
+
+  if (entries.length === 0) {
+    return <p className="text-zinc-600 dark:text-zinc-400">无具体变更字段</p>;
+  }
+
+  return (
+    <dl className="space-y-1">
+      {entries.map((entry) => (
+        <div key={entry.label}>
+          <dt className="inline font-medium text-zinc-950 dark:text-zinc-50">
+            {entry.label}：
+          </dt>
+          <dd className="inline">{entry.content}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function WorkspaceSummary({ value }: { value: unknown }) {
+  const workspace = readWorkspace(value);
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="font-medium text-zinc-950 dark:text-zinc-50">
+          Agents
+        </div>
+        <ul className="mt-1 space-y-1">
+          {(workspace.agents ?? []).slice(0, 6).map((agent) => (
+            <li key={agent.id}>
+              <span className="font-medium">{agent.name}</span>{" "}
+              <span className="font-mono text-xs text-zinc-500">
+                /{agent.slug}
+              </span>
+            </li>
+          ))}
+          {workspace.agents?.length === 0 ? <li>暂无 Agent</li> : null}
+        </ul>
+      </div>
+      <div>
+        <div className="font-medium text-zinc-950 dark:text-zinc-50">能力组</div>
+        <p className="mt-1">
+          {workspace.capabilityGroups?.length
+            ? workspace.capabilityGroups
+                .map((group) => `${group.name}(${group.key})`)
+                .join("、")
+            : "暂无可用能力组"}
+        </p>
+      </div>
+      <div>
+        <div className="font-medium text-zinc-950 dark:text-zinc-50">MCP</div>
+        <p className="mt-1">
+          {workspace.mcpServers?.length
+            ? workspace.mcpServers
+                .map((server) => `${server.name}#${server.id}`)
+                .join("、")
+            : "暂无 MCP 连接"}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function useNotifyAgentsChangedOnToolSuccess(part: ChatPart) {
+  const hasNotifiedRef = useRef(false);
+
+  useEffect(() => {
+    if (hasNotifiedRef.current || part.state !== "output-available") {
+      return;
+    }
+
+    if (part.type === "tool-createAgent") {
+      const output = isRecord(part.output) ? part.output : {};
+      const createdAgent = isRecord(output.createdAgent) ? output.createdAgent : {};
+      const selectAgentId =
+        typeof createdAgent.id === "number" ? createdAgent.id : undefined;
+      hasNotifiedRef.current = true;
+      notifyAgentsChanged({ selectAgentId });
+      return;
+    }
+
+    if (part.type === "tool-updateAgentAfterConfirmation") {
+      const output = isRecord(part.output) ? part.output : {};
+      if (output.updated) {
+        const updatedAgent = isRecord(output.updatedAgent)
+          ? output.updatedAgent
+          : {};
+        const selectAgentId =
+          typeof updatedAgent.id === "number" ? updatedAgent.id : undefined;
+        hasNotifiedRef.current = true;
+        notifyAgentsChanged({ selectAgentId });
+      }
+    }
+  }, [part.output, part.state, part.toolCallId, part.type]);
+}
+
+function ToolPart({
+  part,
+  addToolOutput,
+}: {
+  part: ChatPart;
+  addToolOutput: ReturnType<typeof useChat>["addToolOutput"];
+}) {
+  useNotifyAgentsChangedOnToolSuccess(part);
+
+  if (part.type === "tool-requestAgentChangeConfirmation") {
+    if (part.state === "input-available") {
+      const input = isRecord(part.input) ? part.input : {};
+      const summary =
+        typeof input.summary === "string" ? input.summary : "确认修改 Agent";
+
+      const changes = isRecord(input.changes)
+        ? input.changes
+        : isRecord(input.payload)
+          ? input.payload
+          : {};
+
+      return (
+        <ToolCard title="需要确认">
+          <p className="mb-3">{summary}</p>
+          {isRecord(input.changes) ? (
+            <AgentChangeSummary value={changes} />
+          ) : (
+            <AgentSummary value={changes} />
+          )}
+          <div className="mt-3 flex gap-2">
+            <Button
+              onClick={() => {
+                if (!part.toolCallId) {
+                  return;
+                }
+
+                addToolOutput({
+                  tool: "requestAgentChangeConfirmation",
+                  toolCallId: part.toolCallId,
+                  output: {
+                    approved: true,
+                    agentId: input.agentId,
+                    changes,
+                  },
+                });
+              }}
+              size="sm"
+              type="button"
+            >
+              <CheckIcon className="size-3.5" />
+              确认修改
+            </Button>
+            <Button
+              onClick={() => {
+                if (!part.toolCallId) {
+                  return;
+                }
+
+                addToolOutput({
+                  tool: "requestAgentChangeConfirmation",
+                  toolCallId: part.toolCallId,
+                  output: {
+                    approved: false,
+                    agentId: input.agentId,
+                    changes,
+                  },
+                });
+              }}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              取消
+            </Button>
+          </div>
+        </ToolCard>
+      );
+    }
+
+    if (part.state === "output-available") {
+      const output = isRecord(part.output) ? part.output : {};
+      return (
+        <ToolCard title="确认结果">
+          {output.approved ? "用户已确认，正在继续执行。" : "用户已取消修改。"}
+        </ToolCard>
+      );
+    }
+  }
+
+  if (
+    part.type === "tool-listAgentWorkspace" &&
+    part.state === "output-available"
+  ) {
+    return (
+      <ToolCard title="当前 Agent 工作区">
+        <WorkspaceSummary value={part.output} />
+      </ToolCard>
+    );
+  }
+
+  if (part.type === "tool-createAgent" && part.state === "output-available") {
+    const output = isRecord(part.output) ? part.output : {};
+    return (
+      <ToolCard title="Agent 已创建">
+        <AgentSummary value={output.createdAgent} />
+      </ToolCard>
+    );
+  }
+
+  if (
+    part.type === "tool-updateAgentAfterConfirmation" &&
+    part.state === "output-available"
+  ) {
+    const output = isRecord(part.output) ? part.output : {};
+    return (
+      <ToolCard title={output.updated ? "Agent 已更新" : "未修改 Agent"}>
+        {output.updated ? (
+          <AgentSummary value={output.updatedAgent} />
+        ) : (
+          <p>{String(output.reason ?? "用户未确认。")}</p>
+        )}
+      </ToolCard>
+    );
+  }
+
+  if (
+    part.type === "tool-inspectMcpServerTools" &&
+    part.state === "output-available"
+  ) {
+    const output = isRecord(part.output) ? part.output : {};
+    const toolNames = Array.isArray(output.toolNames) ? output.toolNames : [];
+    const errors = Array.isArray(output.errors) ? output.errors : [];
+
+    return (
+      <ToolCard title="MCP 工具检查">
+        {toolNames.length > 0 ? (
+          <p>{toolNames.map(String).join("、")}</p>
+        ) : (
+          <p>{errors.length > 0 ? errors.map(String).join("；") : "没有工具"}</p>
+        )}
+      </ToolCard>
+    );
+  }
+
+  if (part.type.startsWith("tool-")) {
+    if (part.state === "input-streaming") {
+      return <ToolCard title="工具调用">正在准备工具参数...</ToolCard>;
+    }
+
+    if (part.state === "output-error") {
+      return (
+        <ToolCard title="工具调用失败">
+          {part.errorText ?? "工具调用失败"}
+        </ToolCard>
+      );
+    }
+  }
+
+  return null;
+}
+
 export function AgentChatSidebar() {
   const [isOpen, setIsOpen] = useState(true);
-  const { messages, sendMessage, status, stop, error, clearError } = useChat({
-    transport: new TextStreamChatTransport({
+  const {
+    messages,
+    sendMessage,
+    status,
+    stop,
+    error,
+    clearError,
+    addToolOutput,
+  } = useChat({
+    transport: new DefaultChatTransport({
       api: "/api/chat",
     }),
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
   });
   const isBusy = status === "submitted" || status === "streaming";
 
@@ -90,7 +539,7 @@ export function AgentChatSidebar() {
                 Agent 对话
               </h2>
               <p className="text-xs text-zinc-500">
-                支持 /agent-slug 自动路由
+                支持 /agent-slug 路由和 /agent-builder
               </p>
             </div>
           </div>
@@ -106,22 +555,34 @@ export function AgentChatSidebar() {
           </Button>
         </header>
 
-        <Conversation className="min-h-0">
+        <Conversation className="min-h-0 text-black dark:text-zinc-50">
           <ConversationContent className="gap-5 px-4 py-5">
             {messages.length === 0 ? (
               <ConversationEmptyState
+                className="[&_h3]:text-black [&_p]:text-zinc-700 dark:[&_h3]:text-zinc-50 dark:[&_p]:text-zinc-300 [&_svg]:text-zinc-600 dark:[&_svg]:text-zinc-400"
                 description="输入问题开始对话，也可以用 /slug 指定某个自定义 Agent。"
                 icon={<BotIcon className="size-8" />}
                 title="和你的 Agent 对话"
               />
             ) : (
               messages.map((message) => {
-                const text = getMessageText(message.parts);
+                const text = getMessageText(message.parts as ChatPart[]);
 
                 return (
                   <Message from={message.role} key={message.id}>
-                    <MessageContent>
-                      <MessageResponse>{text}</MessageResponse>
+                    <MessageContent className="group-[.is-assistant]:text-black group-[.is-user]:text-black dark:group-[.is-assistant]:text-zinc-50 dark:group-[.is-user]:text-zinc-50">
+                      {text ? (
+                        <MessageResponse className="text-black dark:text-zinc-50 [&_*]:text-inherit">
+                          {text}
+                        </MessageResponse>
+                      ) : null}
+                      {(message.parts as ChatPart[]).map((part, index) => (
+                        <ToolPart
+                          addToolOutput={addToolOutput}
+                          key={`${message.id}-${part.type}-${part.toolCallId ?? index}`}
+                          part={part}
+                        />
+                      ))}
                     </MessageContent>
                   </Message>
                 );

@@ -3,7 +3,14 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { auth } from "@clerk/nextjs/server";
 import { RequestContext } from "@mastra/core/request-context";
-import { createTextStreamResponse } from "ai";
+import {
+  convertToModelMessages,
+  createUIMessageStream,
+  createUIMessageStreamResponse,
+  stepCountIs,
+  streamText,
+  tool,
+} from "ai";
 import type { UIMessage } from "ai";
 import { z } from "zod";
 
@@ -43,6 +50,7 @@ import {
   toPublicFeishuUserToken,
   verifyFeishuOauthState,
 } from "@/server/feishu/oauth";
+import { deepseek_model } from "@/mastra/model";
 import {
   createUserMcpServer,
   deleteUserMcpServer,
@@ -96,6 +104,12 @@ const userAgentInputSchema = z.object({
   routes: z.array(agentRouteInputSchema).default([]),
 });
 
+const agentChangeSchema = userAgentInputSchema
+  .partial()
+  .refine((changes) => Object.keys(changes).length > 0, {
+    message: "至少提供一个要修改的字段",
+  });
+
 const mcpCustomHeadersSchema = z.record(z.string(), z.string()).default({});
 
 const chatRequestSchema = z.object({
@@ -107,6 +121,12 @@ const resourceAgentLinksSchema = z.object({
     .array(z.number().int().positive())
     .default([])
     .transform((ids) => [...new Set(ids)]),
+});
+
+const confirmedAgentUpdateSchema = z.object({
+  approved: z.boolean(),
+  agentId: z.number().int().positive(),
+  changes: agentChangeSchema,
 });
 
 function toAgentSummaryList(agents: Awaited<ReturnType<typeof listUserAgents>>) {
@@ -122,6 +142,17 @@ async function getMcpServersPayload(clerkId: string) {
   return {
     mcpServers: await listUserMcpServersWithAgentLinks(clerkId),
     agents: toAgentSummaryList(agents),
+  };
+}
+
+async function getAgentWorkspacePayload(clerkId: string) {
+  const feishuUserToken = await getStoredFeishuUserToken(clerkId);
+
+  return {
+    agents: await listUserAgents(clerkId),
+    capabilityGroups: getPublicCapabilityGroups(),
+    mcpServers: await listUserMcpServers(clerkId),
+    feishuUserAuth: toPublicFeishuUserToken(feishuUserToken),
   };
 }
 
@@ -198,6 +229,65 @@ function getLatestUserMessageText(messages: UIMessage[]) {
   return latestUserMessage ? getMessageText(latestUserMessage) : "";
 }
 
+function stripAgentBuilderCommand(text: string) {
+  const normalized = text.trim();
+  const match = normalized.match(/^\/agent-builder\b/i);
+
+  if (!match) {
+    return null;
+  }
+
+  const inputText = normalized.slice(match[0].length).trim();
+  return inputText || "请介绍你能如何帮我创建和管理 Agent。";
+}
+
+function hasAgentBuilderToolPart(message: UIMessage) {
+  return message.parts.some(
+    (part) =>
+      part.type === "tool-listAgentWorkspace" ||
+      part.type === "tool-createAgent" ||
+      part.type === "tool-requestAgentChangeConfirmation" ||
+      part.type === "tool-updateAgentAfterConfirmation" ||
+      part.type === "tool-inspectMcpServerTools",
+  );
+}
+
+function getAgentBuilderInput(messages: UIMessage[]) {
+  const latestText = getLatestUserMessageText(messages);
+  const strippedLatestText = stripAgentBuilderCommand(latestText);
+
+  if (strippedLatestText !== null) {
+    return strippedLatestText;
+  }
+
+  const hasBuilderHistory = messages.some(
+    (message) =>
+      hasAgentBuilderToolPart(message) ||
+      (message.role === "user" &&
+        stripAgentBuilderCommand(getMessageText(message)) !== null),
+  );
+
+  return hasBuilderHistory ? latestText : null;
+}
+
+function normalizeAgentBuilderMessages(messages: UIMessage[]) {
+  return messages.map((message) => {
+    if (message.role !== "user") {
+      return message;
+    }
+
+    const strippedText = stripAgentBuilderCommand(getMessageText(message));
+    if (strippedText === null) {
+      return message;
+    }
+
+    return {
+      ...message,
+      parts: [{ type: "text" as const, text: strippedText }],
+    };
+  });
+}
+
 async function listUserAgents(clerkId: string) {
   const agents = await db
     .select()
@@ -232,6 +322,121 @@ async function listUserAgents(clerkId: string) {
       .map((group) => group.groupKey),
     installedMcpServerIds: installedMcpServerIdsByAgent[agent.id] ?? [],
   }));
+}
+
+async function createAgentFromInput(
+  clerkId: string,
+  input: z.infer<typeof userAgentInputSchema>,
+) {
+  await validateAgentReferences({
+    clerkId,
+    currentSlug: input.slug,
+    instructions: input.instructions,
+  });
+
+  const [agent] = await db
+    .insert(userAgents)
+    .values({
+      clerkId,
+      slug: input.slug,
+      name: input.name,
+      description: input.description || null,
+      instructions: input.instructions,
+    })
+    .returning();
+
+  if (!agent) {
+    throw new Error("create failed");
+  }
+
+  await replaceAgentRoutes(clerkId, agent.id, input.routes);
+  await replaceAgentCapabilityGroups(clerkId, agent.id, input.capabilityGroups);
+  await replaceAgentMcpServers(clerkId, agent.id, input.installedMcpServerIds);
+
+  return agent;
+}
+
+async function getAgentConfigById(clerkId: string, agentId: number) {
+  const agents = await listUserAgents(clerkId);
+  const agent = agents.find((entry) => entry.id === agentId);
+
+  if (!agent) {
+    throw new Error("agent not found");
+  }
+
+  return userAgentInputSchema.parse({
+    slug: agent.slug,
+    name: agent.name,
+    description: agent.description ?? undefined,
+    instructions: agent.instructions,
+    capabilityGroups: agent.capabilityGroups,
+    installedMcpServerIds: agent.installedMcpServerIds,
+    routes: agent.routes.map((route) => ({
+      scopeType: route.scopeType,
+      scopeValue: route.scopeValue,
+      priority: route.priority,
+    })),
+  });
+}
+
+function mergeAgentChanges(
+  current: z.infer<typeof userAgentInputSchema>,
+  changes: z.infer<typeof agentChangeSchema>,
+): z.infer<typeof userAgentInputSchema> {
+  return userAgentInputSchema.parse({
+    slug: changes.slug ?? current.slug,
+    name: changes.name ?? current.name,
+    description:
+      changes.description !== undefined
+        ? changes.description
+        : current.description,
+    instructions: changes.instructions ?? current.instructions,
+    capabilityGroups: changes.capabilityGroups ?? current.capabilityGroups,
+    installedMcpServerIds:
+      changes.installedMcpServerIds ?? current.installedMcpServerIds,
+    routes: changes.routes ?? current.routes,
+  });
+}
+
+async function updateAgentFromInput(
+  clerkId: string,
+  agentId: number,
+  input: z.infer<typeof userAgentInputSchema>,
+) {
+  await validateAgentReferences({
+    clerkId,
+    currentAgentId: agentId,
+    currentSlug: input.slug,
+    instructions: input.instructions,
+  });
+
+  const [agent] = await db
+    .update(userAgents)
+    .set({
+      slug: input.slug,
+      name: input.name,
+      description: input.description || null,
+      instructions: input.instructions,
+      updatedAt: sql`now()`,
+    })
+    .where(
+      and(
+        eq(userAgents.id, agentId),
+        eq(userAgents.clerkId, clerkId),
+        eq(userAgents.isActive, true),
+      ),
+    )
+    .returning();
+
+  if (!agent) {
+    throw new Error("agent not found");
+  }
+
+  await replaceAgentRoutes(clerkId, agent.id, input.routes);
+  await replaceAgentCapabilityGroups(clerkId, agent.id, input.capabilityGroups);
+  await replaceAgentMcpServers(clerkId, agent.id, input.installedMcpServerIds);
+
+  return agent;
 }
 
 async function replaceAgentRoutes(
@@ -323,6 +528,152 @@ function getFeishuOauthRedirectUri(c: Context) {
   return `${getRequestOrigin(c)}/api/feishu/oauth/callback`;
 }
 
+function createAgentBuilderTools(clerkId: string) {
+  return {
+    listAgentWorkspace: tool({
+      description:
+        "读取当前用户的 Agent 工作区，包括已有 Agent、能力组、MCP 连接和飞书用户授权状态。用于回答用户当前有什么 Agent、MCP 或飞书能力。",
+      inputSchema: z.object({}),
+      execute: async () => getAgentWorkspacePayload(clerkId),
+    }),
+    createAgent: tool({
+      description:
+        "创建一个新的 Agent。只有当用户明确表达要创建 Agent，并且 slug、名称、指令和能力配置已经足够明确时才能调用。创建操作可以直接执行。",
+      inputSchema: userAgentInputSchema,
+      execute: async (input) => {
+        const agent = await createAgentFromInput(clerkId, input);
+        return {
+          createdAgent: agent,
+          workspace: await getAgentWorkspacePayload(clerkId),
+        };
+      },
+    }),
+    requestAgentChangeConfirmation: tool({
+      description:
+        "请求用户确认对已有 Agent 的修改。修改已有 Agent、调整 MCP 绑定或飞书能力绑定前必须先调用这个客户端确认工具，不要直接写入。只需传入将要变更的字段（changes），不要重复输出完整 instructions。",
+      inputSchema: z.object({
+        summary: z.string().min(1).describe("用中文概括即将修改什么"),
+        agentId: z.number().int().positive().describe("要修改的 Agent ID"),
+        changes: agentChangeSchema.describe(
+          "确认后将合并进现有配置的增量变更，例如仅 { installedMcpServerIds: [1,2] } 或 { capabilityGroups: [\"feishu_docs\"] }",
+        ),
+      }),
+    }),
+    updateAgentAfterConfirmation: tool({
+      description:
+        "在用户已经通过确认卡片明确同意后，将增量变更合并进已有 Agent 配置。若确认结果不是 approved=true，必须拒绝执行。",
+      inputSchema: confirmedAgentUpdateSchema,
+      execute: async (input) => {
+        if (!input.approved) {
+          return { updated: false, reason: "用户未确认，未修改 Agent。" };
+        }
+
+        const current = await getAgentConfigById(clerkId, input.agentId);
+        const merged = mergeAgentChanges(current, input.changes);
+        const agent = await updateAgentFromInput(
+          clerkId,
+          input.agentId,
+          merged,
+        );
+
+        return {
+          updated: true,
+          updatedAgent: agent,
+          workspace: await getAgentWorkspacePayload(clerkId),
+        };
+      },
+    }),
+    inspectMcpServerTools: tool({
+      description:
+        "检查某个 MCP 连接当前暴露了哪些工具。需要用户指定 MCP server id，或先调用 listAgentWorkspace 找到候选 MCP。",
+      inputSchema: z.object({
+        mcpServerId: z.number().int().positive().describe("MCP server ID"),
+      }),
+      execute: async (input) => validateUserMcpServer(clerkId, input.mcpServerId),
+    }),
+  };
+}
+
+async function createAgentBuilderChatResponse(
+  clerkId: string,
+  messages: UIMessage[],
+) {
+  const tools = createAgentBuilderTools(clerkId);
+  const modelMessages = await convertToModelMessages(messages, {
+    tools,
+    ignoreIncompleteToolCalls: true,
+  });
+
+  const result = streamText({
+    model: deepseek_model,
+    system: [
+      "你是 Agent Builder，一个专门帮助用户创建、检查和调整 Agent 的管理型助手。",
+      "你必须用中文简洁沟通。",
+      "你可以读取当前 workspace，解释已有 Agent、MCP、飞书能力，并帮助用户组装新 Agent。",
+      "创建新 Agent：当用户明确要求创建且信息足够时，可以直接调用 createAgent。",
+      "修改已有 Agent、调整 MCP 绑定或调整飞书能力绑定：必须先调用 requestAgentChangeConfirmation，让用户在前端确认；确认后才调用 updateAgentAfterConfirmation。",
+      "修改已有 Agent 时，requestAgentChangeConfirmation 和 updateAgentAfterConfirmation 只传 changes 里的变更字段，不要重复输出完整 instructions。",
+      "绑定飞书文档能力：changes 里设置 capabilityGroups，例如 [\"feishu_docs\"]。绑定 MCP：changes 里设置 installedMcpServerIds，值为 MCP server 的数字 id。",
+      "多 Agent 编排：在 instructions 中写入 @agent:slug 可让该 Agent 在运行时将子任务委派给另一个已存在的 Agent（会自动挂成子 Agent 工具）。",
+      "写入 @agent:slug 前必须先 listAgentWorkspace 确认目标 slug 存在；不能引用自己，不能形成循环引用。",
+      "当用户希望「A 在需要时调用 B」时，在 A 的 instructions 里加入 @agent:B的slug，并说明何时委派。",
+      "不要删除 Agent；如果用户要求删除，提示去 /agents 页面手动处理。",
+      "slug 必须是 2-40 位小写字母、数字、下划线或中划线。若用户没给 slug，请根据名称生成一个可读 slug。",
+      "instructions 至少 10 个字符，并应包含角色、边界、输出风格和工具使用策略。",
+      "飞书文档能力的 capabilityGroups key 是 feishu_docs。只有当用户需要搜索、读取、创建或追加飞书文档时才绑定。",
+      "如果需要了解 MCP 的具体工具名，先调用 inspectMcpServerTools。",
+    ].join("\n"),
+    messages: modelMessages,
+    tools,
+    stopWhen: stepCountIs(6),
+  });
+
+  return result.toUIMessageStreamResponse();
+}
+
+async function createMastraTextUIResponse(
+  route: Awaited<ReturnType<typeof resolveFeishuAgentRoute>>,
+  clerkId: string,
+) {
+  const mastraStream = await route.agent.stream(route.inputText, {
+    requestContext: new RequestContext([
+      ["clerkId", clerkId],
+      ["source", "web-sidebar"],
+      ["feishuChatId", "web-sidebar"],
+    ]),
+  });
+
+  const stream = createUIMessageStream({
+    execute: async ({ writer }) => {
+      const textId = "mastra-text";
+      writer.write({ type: "text-start", id: textId });
+
+      const reader = (
+        mastraStream.textStream as unknown as ReadableStream<string>
+      ).getReader();
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) {
+            break;
+          }
+
+          if (value) {
+            writer.write({ type: "text-delta", id: textId, delta: value });
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+
+      writer.write({ type: "text-end", id: textId });
+    },
+  });
+
+  return createUIMessageStreamResponse({ stream });
+}
+
 app.get("/health", (c) => c.json({ ok: true }));
 
 app.get("/health/db", async (c) => {
@@ -346,22 +697,21 @@ app.post("/chat", async (c) => {
       return c.json({ error: "消息不能为空" }, 400);
     }
 
+    const builderInput = getAgentBuilderInput(body.messages);
+    if (builderInput !== null) {
+      return createAgentBuilderChatResponse(
+        clerkId,
+        normalizeAgentBuilderMessages(body.messages),
+      );
+    }
+
     const route = await resolveFeishuAgentRoute({
       clerkId,
       chatId: "web-sidebar",
       text,
     });
-    const stream = await route.agent.stream(route.inputText, {
-      requestContext: new RequestContext([
-        ["clerkId", clerkId],
-        ["source", "web-sidebar"],
-        ["feishuChatId", "web-sidebar"],
-      ]),
-    });
 
-    return createTextStreamResponse({
-      textStream: stream.textStream as unknown as ReadableStream<string>,
-    });
+    return createMastraTextUIResponse(route, clerkId);
   } catch (error) {
     if (error instanceof z.ZodError) {
       return c.json({ error: error.issues[0]?.message ?? "invalid input" }, 400);
