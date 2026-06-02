@@ -147,7 +147,7 @@ async function getCredential(payload: FeishuEventPayload, appIdHint?: string) {
   return credential;
 }
 
-function dispatchFeishuEvent(
+async function dispatchFeishuEvent(
   payload: FeishuEventPayload,
   credential: FeishuAppCredential,
 ) {
@@ -160,15 +160,11 @@ function dispatchFeishuEvent(
         return;
       }
 
-      void handleMessageReceive(
+      await handleMessageReceive(
         payload.event,
         credential.appId,
         credential.clerkId,
-      ).catch((error) => {
-        const message =
-          error instanceof Error ? error.message : "message handler failed";
-        console.error("[feishu] message handler error:", message);
-      });
+      );
       break;
     }
     case "im.chat.member.bot.added_v1":
@@ -195,7 +191,14 @@ export async function handleFeishuEventRequest(
   assertVerificationToken(token, credential);
 
   console.info("[feishu] event received", JSON.stringify(payload, null, 2));
-  dispatchFeishuEvent(payload, credential);
+  try {
+    await dispatchFeishuEvent(payload, credential);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "message handler failed";
+    console.error("[feishu] message handler error:", message);
+    throw error;
+  }
 
   return { ok: true };
 }
