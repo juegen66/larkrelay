@@ -24,7 +24,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "星云飞书",
+  title: "Lark Relay",
   description: "飞书 Agent 与 MCP 工作台",
 };
 
@@ -50,7 +50,7 @@ export default function RootLayout({
                     </span>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold tracking-tight text-foreground">
-                        星云飞书
+                        Lark Relay
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
                         Feishu Agent Workspace

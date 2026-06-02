@@ -7,6 +7,7 @@ import {
   type MultiSelectOption,
 } from "@/components/multi-select-dropdown";
 import { WorkspacePanel, WorkspacePanelHeader } from "@/components/workspace-ui";
+import { notifyAgentsChanged } from "@/lib/agents-sync";
 
 type AgentSummary = {
   id: number;
@@ -92,7 +93,11 @@ export function FeishuAgentLinks() {
     };
   }, []);
 
-  async function saveLinks(groupKey: string, nextAgentIds: number[]) {
+  async function saveLinks(
+    groupKey: string,
+    nextAgentIds: number[],
+    previousAgentIds: number[],
+  ) {
     setSavingGroupKey(groupKey);
     setError(null);
     setMessage(null);
@@ -108,6 +113,10 @@ export function FeishuAgentLinks() {
       };
 
       if (!response.ok || "error" in data) {
+        setSelectedAgentIdsByGroup((current) => ({
+          ...current,
+          [groupKey]: previousAgentIds,
+        }));
         setError("error" in data ? data.error : "保存 Agent 关联失败");
         return;
       }
@@ -118,8 +127,13 @@ export function FeishuAgentLinks() {
         feishu_docs: data.feishuDocsAgentIds,
         ...data.capabilityLinks,
       });
-      setMessage("Agent 关联已更新");
+      notifyAgentsChanged();
+      setMessage("已保存，对应 Agent 的能力组已自动更新");
     } catch {
+      setSelectedAgentIdsByGroup((current) => ({
+        ...current,
+        [groupKey]: previousAgentIds,
+      }));
       setError("保存 Agent 关联失败，请稍后重试");
     } finally {
       setSavingGroupKey(null);
@@ -129,7 +143,7 @@ export function FeishuAgentLinks() {
   return (
     <WorkspacePanel className="w-full">
       <WorkspacePanelHeader
-        description="在这里勾选 Agent，等同于在 Agent 编辑页开启对应的飞书能力组。"
+        description="在这里勾选 Agent 会立即写入数据库，并同步到 Agent 配置，无需再去 Agent 页点保存。"
         eyebrow="Agent Capability Mapping"
         title="哪些 Agent 使用飞书能力"
       />
@@ -152,15 +166,16 @@ export function FeishuAgentLinks() {
                 <p className="mt-1 text-sm leading-6 text-muted-foreground">{group.description}</p>
               </div>
               <MultiSelectDropdown
-                disabled={savingGroupKey === group.key}
+                isLoading={savingGroupKey === group.key}
                 emptyLabel="未关联任何 Agent"
                 menuLabel="选择 Agent"
                 onChange={(nextIds) => {
+                  const previousIds = selectedAgentIdsByGroup[group.key] ?? [];
                   setSelectedAgentIdsByGroup((current) => ({
                     ...current,
                     [group.key]: nextIds,
                   }));
-                  void saveLinks(group.key, nextIds);
+                  void saveLinks(group.key, nextIds, previousIds);
                 }}
                 options={agentOptions}
                 selectedIds={selectedAgentIdsByGroup[group.key] ?? []}

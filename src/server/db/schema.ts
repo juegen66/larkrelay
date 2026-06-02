@@ -26,6 +26,7 @@ export const feishuAppCredentials = pgTable("feishu_app_credentials", {
   appId: text("app_id").notNull().unique(),
   encryptedAppSecret: text("encrypted_app_secret").notNull(),
   encryptedVerificationToken: text("encrypted_verification_token").notNull(),
+  encryptedEncryptKey: text("encrypted_encrypt_key"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),

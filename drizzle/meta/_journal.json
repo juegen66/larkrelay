@@ -36,6 +36,13 @@
       "when": 1780302600000,
       "tag": "0005_mcp_installations",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1780310400000,
+      "tag": "0006_feishu_encrypt_key",
+      "breakpoints": true
     }
   ]
 }

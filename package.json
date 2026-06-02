@@ -10,6 +10,7 @@
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node scripts/db-migrate.mjs",
+    "db:repair-migrations": "node scripts/db-repair-migrations.mjs",
     "db:push": "node --env-file=.env ./node_modules/drizzle-kit/bin.cjs push",
     "db:studio": "node --env-file=.env ./node_modules/drizzle-kit/bin.cjs studio",
     "db:seed-universal": "node scripts/seed-universal-agent.mjs",

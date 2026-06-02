@@ -99,7 +99,7 @@ export function AgentInstructionsEditor({
       />
 
       <button
-        className="group w-full rounded-xl border border-zinc-200 bg-gradient-to-b from-white to-zinc-50/90 p-0 text-left shadow-sm transition-all hover:border-zinc-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:from-zinc-950 dark:to-zinc-900/60 dark:hover:border-zinc-700 dark:focus-visible:ring-zinc-100/20"
+        className="group w-full rounded-xl border border-zinc-200 bg-gradient-to-b from-white to-zinc-50 p-0 text-left shadow-sm transition-all hover:border-zinc-300 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900/20 dark:border-zinc-800 dark:from-zinc-950 dark:to-zinc-900 dark:hover:border-zinc-700 dark:focus-visible:ring-zinc-100/20"
         onClick={openEditor}
         type="button"
       >
@@ -139,7 +139,7 @@ export function AgentInstructionsEditor({
             )}
           </div>
           {lineCount > 8 ? (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-zinc-50 to-transparent dark:from-zinc-950" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-zinc-50 via-zinc-50/95 to-transparent dark:from-zinc-950 dark:via-zinc-950/95" />
           ) : null}
         </div>
       </button>
@@ -173,7 +173,7 @@ export function AgentInstructionsEditor({
           )}
           showCloseButton
         >
-          <DialogHeader className="shrink-0 gap-4 border-b border-zinc-200 bg-zinc-50/50 px-8 py-6 dark:border-zinc-800 dark:bg-zinc-900/40">
+          <DialogHeader className="shrink-0 gap-4 border-b border-zinc-200 bg-zinc-50 px-8 py-6 dark:border-zinc-800 dark:bg-zinc-900">
             <div className="flex flex-wrap items-start justify-between gap-4 pr-10">
               <div className="flex min-w-0 items-start gap-4">
                 <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900">
@@ -212,7 +212,7 @@ export function AgentInstructionsEditor({
             <AgentSlashMentionField
               agents={agents}
               className="min-h-0 flex-1 gap-3"
-              editorWrapperClassName="min-h-0 flex-1 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-inner transition-colors focus-within:border-zinc-900 focus-within:ring-4 focus-within:ring-zinc-900/5 dark:border-zinc-700 dark:bg-zinc-900/30 dark:focus-within:border-zinc-400 dark:focus-within:ring-zinc-100/10"
+              editorWrapperClassName="min-h-0 flex-1 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-inner transition-colors focus-within:border-zinc-900 focus-within:ring-4 focus-within:ring-zinc-900/5 dark:border-zinc-700 dark:bg-zinc-900 dark:focus-within:border-zinc-400 dark:focus-within:ring-zinc-100/10"
               excludeAgentId={excludeAgentId}
               fill
               insertFormat="reference"
@@ -228,7 +228,7 @@ export function AgentInstructionsEditor({
             ) : null}
           </div>
 
-          <DialogFooter className="!mx-0 !mb-0 shrink-0 flex-row justify-between gap-3 rounded-none border-t border-zinc-200 bg-zinc-50/80 px-8 py-5 sm:justify-between dark:border-zinc-800 dark:bg-zinc-900/50">
+          <DialogFooter className="!mx-0 !mb-0 shrink-0 flex-row justify-between gap-3 rounded-none border-t border-zinc-200 bg-zinc-50 px-8 py-5 sm:justify-between dark:border-zinc-800 dark:bg-zinc-900">
             <p className="hidden text-xs text-zinc-500 sm:block">
               Esc 关闭 · Enter 在列表中选中 Agent
             </p>

@@ -78,8 +78,9 @@ try {
 
   if (cause?.includes("already exists")) {
     console.error(
-      "Tables exist but migration history may be out of sync. Ask to repair drizzle.__drizzle_migrations or use pnpm db:push for local dev.",
+      "Tables exist but migration history is out of sync. Run: pnpm db:repair-migrations && pnpm db:migrate",
     );
+    console.error("For a fresh local database only, you can use: pnpm db:push");
   }
 
   process.exit(1);

@@ -3,26 +3,103 @@ import {
   getFeishuCredentialByAppId,
   type FeishuAppCredential,
 } from "./credentials";
+import { decryptFeishuEvent, verifyFeishuEventSignature } from "./event-crypto";
 import type {
   FeishuEventPayload,
   FeishuMessageReceiveEvent,
   UrlVerificationPayload,
 } from "./types";
 
-function parsePayload(raw: unknown): FeishuEventPayload {
+export type FeishuEventRequestContext = {
+  appIdHint?: string;
+  rawBody?: string;
+  headers?: {
+    timestamp?: string;
+    nonce?: string;
+    signature?: string;
+  };
+};
+
+function parseJsonPayload(raw: string): FeishuEventPayload {
+  let parsed: unknown;
+
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("invalid Feishu event JSON");
+  }
+
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error("invalid request body");
+  }
+
+  return parsed as FeishuEventPayload;
+}
+
+async function resolvePayload(
+  raw: unknown,
+  context: FeishuEventRequestContext,
+): Promise<FeishuEventPayload> {
   if (typeof raw !== "object" || raw === null) {
     throw new Error("invalid request body");
   }
 
   const body = raw as Record<string, unknown>;
 
-  if ("encrypt" in body) {
+  if (!("encrypt" in body)) {
+    return body as FeishuEventPayload;
+  }
+
+  if (typeof body.encrypt !== "string" || !body.encrypt) {
+    throw new Error("invalid encrypted Feishu event payload");
+  }
+
+  const appId = context.appIdHint;
+  if (!appId) {
     throw new Error(
-      "received encrypted payload; disable Encrypt Key in Feishu console or enable FEISHU_ENCRYPT_KEY",
+      "encrypted payload requires appId query parameter on the webhook URL",
     );
   }
 
-  return body as FeishuEventPayload;
+  const storedCredential = await getFeishuCredentialByAppId(appId);
+  if (!storedCredential?.encryptKey) {
+    throw new Error(
+      "Encrypt Key is not configured for this app; save it in Feishu settings",
+    );
+  }
+
+  assertEncryptedRequestSignature(storedCredential, context);
+
+  const decrypted = decryptFeishuEvent(
+    storedCredential.encryptKey,
+    body.encrypt,
+  );
+  return parseJsonPayload(decrypted);
+}
+
+function assertEncryptedRequestSignature(
+  credential: FeishuAppCredential,
+  context: FeishuEventRequestContext,
+) {
+  if (!credential.encryptKey || !context.rawBody) {
+    return;
+  }
+
+  const { timestamp, nonce, signature } = context.headers ?? {};
+  if (!timestamp || !nonce || !signature) {
+    console.warn(
+      "[feishu] encrypted event received without X-Lark signature headers",
+    );
+    return;
+  }
+
+  verifyFeishuEventSignature({
+    encryptKey: credential.encryptKey,
+    timestamp,
+    nonce,
+    rawBody: context.rawBody,
+    signature,
+  });
 }
 
 function assertVerificationToken(
@@ -104,10 +181,10 @@ function dispatchFeishuEvent(
 
 export async function handleFeishuEventRequest(
   raw: unknown,
-  appIdHint?: string,
+  context: FeishuEventRequestContext = {},
 ) {
-  const payload = parsePayload(raw);
-  const credential = await getCredential(payload, appIdHint);
+  const payload = await resolvePayload(raw, context);
+  const credential = await getCredential(payload, context.appIdHint);
 
   if (isUrlVerification(payload)) {
     assertVerificationToken(payload.token, credential);

@@ -19,6 +19,7 @@ import {
   WorkspaceSection,
   WorkspaceStat,
 } from "@/components/workspace-ui";
+import { notifyAgentsChanged } from "@/lib/agents-sync";
 
 type McpServer = {
   id: number;
@@ -220,7 +221,10 @@ export function McpManager() {
     setValidationSummary(null);
   }
 
-  async function saveAgentLinks(nextAgentIds: number[]) {
+  async function saveAgentLinks(
+    nextAgentIds: number[],
+    previousAgentIds: number[],
+  ) {
     if (!selectedServer) {
       return;
     }
@@ -238,6 +242,7 @@ export function McpManager() {
       const data = (await response.json()) as McpServersResponse | { error: string };
 
       if (!response.ok || "error" in data) {
+        setLinkedAgentIds(previousAgentIds);
         setError("error" in data ? data.error : "更新 Agent 关联失败");
         return;
       }
@@ -246,8 +251,10 @@ export function McpManager() {
       const updatedServer =
         data.mcpServers.find((server) => server.id === selectedServer.id) ?? null;
       setLinkedAgentIds(updatedServer?.linkedAgentIds ?? nextAgentIds);
-      setMessage("Agent 关联已更新");
+      notifyAgentsChanged();
+      setMessage("已保存，对应 Agent 的 MCP 挂载已自动更新");
     } catch {
+      setLinkedAgentIds(previousAgentIds);
       setError("更新 Agent 关联失败，请稍后重试");
     } finally {
       setIsLinkingAgents(false);
@@ -422,7 +429,7 @@ export function McpManager() {
               { label: "Validation", value: "主动校验可用工具和错误信息" },
               { label: "Assignment", value: "把连接挂到真正需要它的 Agent" },
             ].map((item) => (
-              <div className="rounded-2xl border border-border bg-background/80 px-4 py-3" key={item.label}>
+              <div className="rounded-2xl border border-border bg-background px-4 py-3" key={item.label}>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
                   {item.label}
                 </p>
@@ -515,21 +522,21 @@ export function McpManager() {
           ) : null}
 
         <div className="grid gap-4 md:grid-cols-3">
-          <div className="rounded-2xl border border-border bg-background/80 p-4">
+          <div className="rounded-2xl border border-border bg-background p-4">
             <CableIcon className="size-4 text-foreground" />
             <p className="mt-3 text-sm font-semibold text-foreground">Address</p>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">
               明确 MCP 服务地址、网络位置和鉴权方式。
             </p>
           </div>
-          <div className="rounded-2xl border border-border bg-background/80 p-4">
+          <div className="rounded-2xl border border-border bg-background p-4">
             <ShieldCheckIcon className="size-4 text-foreground" />
             <p className="mt-3 text-sm font-semibold text-foreground">Auth</p>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">
               Bearer Token 或自定义 Header 都按连接级别保存。
             </p>
           </div>
-          <div className="rounded-2xl border border-border bg-background/80 p-4">
+          <div className="rounded-2xl border border-border bg-background p-4">
             <PlugZapIcon className="size-4 text-foreground" />
             <p className="mt-3 text-sm font-semibold text-foreground">Install</p>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">
@@ -599,19 +606,20 @@ export function McpManager() {
             <div>
               <p className="text-sm font-medium text-foreground">关联 Agent</p>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                选择安装此 MCP 连接的 Agent，等同于在 Agent 页勾选对应 MCP。
+                选择 Agent 后会立即保存，并同步到 Agent 配置，无需再去 Agent 页点保存。
               </p>
             </div>
             {agents.length === 0 ? (
               <p className="text-sm text-muted-foreground">还没有 Agent 可关联。</p>
             ) : (
               <MultiSelectDropdown
-                disabled={isLinkingAgents}
+                isLoading={isLinkingAgents}
                 emptyLabel="未关联 Agent"
                 menuLabel="选择 Agent"
                 onChange={(nextIds) => {
+                  const previousIds = linkedAgentIds;
                   setLinkedAgentIds(nextIds);
-                  void saveAgentLinks(nextIds);
+                  void saveAgentLinks(nextIds, previousIds);
                 }}
                 options={agentOptions}
                 selectedIds={linkedAgentIds}

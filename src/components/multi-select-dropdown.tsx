@@ -3,6 +3,7 @@
 import { ChevronDownIcon, XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -29,6 +30,7 @@ type MultiSelectDropdownProps<T extends string | number = number> = {
   emptyLabel?: string;
   menuLabel?: string;
   disabled?: boolean;
+  isLoading?: boolean;
   className?: string;
 };
 
@@ -56,8 +58,10 @@ export function MultiSelectDropdown<T extends string | number = number>({
   emptyLabel = "未选择",
   menuLabel,
   disabled = false,
+  isLoading = false,
   className,
 }: MultiSelectDropdownProps<T>) {
+  const isInteractionDisabled = disabled || isLoading;
   const selectedOptions = options.filter((option) => selectedIds.includes(option.id));
 
   function toggleOption(id: T, checked: boolean) {
@@ -79,14 +83,15 @@ export function MultiSelectDropdown<T extends string | number = number>({
           <DropdownMenuTrigger
             render={
               <Button
-                disabled={disabled || options.length === 0}
+                disabled={isInteractionDisabled || options.length === 0}
                 size="sm"
                 type="button"
                 variant="outline"
               />
             }
           >
-            {triggerLabel}
+            {isLoading ? <Spinner className="size-3.5" /> : null}
+            {isLoading ? "保存中..." : triggerLabel}
             <ChevronDownIcon />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-72">
@@ -142,7 +147,7 @@ export function MultiSelectDropdown<T extends string | number = number>({
               <button
                 aria-label={`移除 ${option.label}`}
                 className="rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-[color:var(--header-pill)] hover:text-foreground"
-                disabled={disabled}
+                disabled={isInteractionDisabled}
                 onClick={() => removeOption(option.id)}
                 type="button"
               >

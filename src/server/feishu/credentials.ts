@@ -12,6 +12,7 @@ export type FeishuAppCredential = {
   appId: string;
   appSecret: string;
   verificationToken: string;
+  encryptKey: string | null;
 };
 
 export function toPublicFeishuCredential(
@@ -49,12 +50,19 @@ export async function getFeishuCredentialByAppId(appId: string) {
     return null;
   }
 
+  return toFeishuAppCredential(credential);
+}
+
+function toFeishuAppCredential(credential: StoredFeishuCredential): FeishuAppCredential {
   return {
     clerkId: credential.clerkId,
     appId: credential.appId,
     appSecret: decryptCredential(credential.encryptedAppSecret),
     verificationToken: decryptCredential(credential.encryptedVerificationToken),
-  } satisfies FeishuAppCredential;
+    encryptKey: credential.encryptedEncryptKey
+      ? decryptCredential(credential.encryptedEncryptKey)
+      : null,
+  };
 }
 
 export async function getFeishuCredentialByClerkId(clerkId: string) {
@@ -64,12 +72,7 @@ export async function getFeishuCredentialByClerkId(clerkId: string) {
     return null;
   }
 
-  return {
-    clerkId: credential.clerkId,
-    appId: credential.appId,
-    appSecret: decryptCredential(credential.encryptedAppSecret),
-    verificationToken: decryptCredential(credential.encryptedVerificationToken),
-  } satisfies FeishuAppCredential;
+  return toFeishuAppCredential(credential);
 }
 
 export async function upsertFeishuCredential(input: {
@@ -77,7 +80,15 @@ export async function upsertFeishuCredential(input: {
   appId: string;
   appSecret: string;
   verificationToken: string;
+  encryptKey?: string | null;
 }) {
+  const encryptKeyUpdate =
+    input.encryptKey === undefined
+      ? undefined
+      : input.encryptKey
+        ? encryptCredential(input.encryptKey)
+        : null;
+
   const [credential] = await db
     .insert(feishuAppCredentials)
     .values({
@@ -85,6 +96,7 @@ export async function upsertFeishuCredential(input: {
       appId: input.appId,
       encryptedAppSecret: encryptCredential(input.appSecret),
       encryptedVerificationToken: encryptCredential(input.verificationToken),
+      encryptedEncryptKey: encryptKeyUpdate ?? null,
       updatedAt: new Date(),
     })
     .onConflictDoUpdate({
@@ -93,6 +105,9 @@ export async function upsertFeishuCredential(input: {
         appId: input.appId,
         encryptedAppSecret: encryptCredential(input.appSecret),
         encryptedVerificationToken: encryptCredential(input.verificationToken),
+        ...(encryptKeyUpdate !== undefined
+          ? { encryptedEncryptKey: encryptKeyUpdate }
+          : {}),
         updatedAt: new Date(),
       },
     })

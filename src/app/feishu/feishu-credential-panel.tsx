@@ -14,6 +14,7 @@ const emptyForm = {
   appId: "",
   appSecret: "",
   verificationToken: "",
+  encryptKey: "",
 };
 
 export function FeishuCredentialPanel() {
@@ -87,7 +88,14 @@ export function FeishuCredentialPanel() {
       const response = await fetch("/api/feishu/credentials", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          appId: form.appId,
+          appSecret: form.appSecret,
+          verificationToken: form.verificationToken,
+          ...(form.encryptKey.trim()
+            ? { encryptKey: form.encryptKey.trim() }
+            : {}),
+        }),
       });
       const data = (await response.json()) as CredentialState | { error: string };
 
@@ -101,6 +109,7 @@ export function FeishuCredentialPanel() {
         ...current,
         appSecret: "",
         verificationToken: "",
+        encryptKey: "",
       }));
       setMessage("飞书应用配置已保存");
     } catch {
@@ -170,6 +179,26 @@ export function FeishuCredentialPanel() {
             required
             type="password"
           />
+        </label>
+
+        <label className="flex flex-col gap-2">
+          <span className="text-sm font-medium text-foreground">Encrypt Key</span>
+          <input
+            value={form.encryptKey}
+            onChange={(event) =>
+              setForm((current) => ({
+                ...current,
+                encryptKey: event.target.value,
+              }))
+            }
+            className="h-11 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
+            placeholder="可选；飞书事件订阅启用加密时填写"
+            type="password"
+          />
+          <p className="text-xs text-muted-foreground">
+            与飞书开放平台「事件订阅」中的 Encrypt Key 保持一致；启用加密后回调 URL 必须带
+            appId 参数。
+          </p>
         </label>
 
         {callbackUrl ? (

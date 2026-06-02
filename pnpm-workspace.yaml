@@ -1,6 +1,6 @@
 allowBuilds:
   '@clerk/shared': true
   esbuild: true
-  msw: set this to true or false
+  msw: true
   sharp: true
   unrs-resolver: true

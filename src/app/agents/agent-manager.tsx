@@ -79,7 +79,6 @@ type AgentForm = {
   description: string;
   instructions: string;
   command: string;
-  userOpenId: string;
   isDefault: boolean;
   capabilityGroups: string[];
   installedMcpServerIds: number[];
@@ -92,7 +91,6 @@ const emptyForm: AgentForm = {
   instructions:
     "你是一个飞书机器人助手。\n\n要求：\n- 用中文简洁回答\n- 不确定时直接说明\n- 不要编造事实",
   command: "",
-  userOpenId: "",
   isDefault: false,
   capabilityGroups: [],
   installedMcpServerIds: [],
@@ -109,7 +107,6 @@ function toForm(agent: UserAgent): AgentForm {
     description: agent.description ?? "",
     instructions: agent.instructions,
     command: getRouteValue(agent, "command"),
-    userOpenId: getRouteValue(agent, "user"),
     isDefault: agent.routes.some((route) => route.scopeType === "default"),
     capabilityGroups: agent.capabilityGroups,
     installedMcpServerIds: agent.installedMcpServerIds,
@@ -124,14 +121,6 @@ function buildRoutes(form: AgentForm) {
       scopeType: "command",
       scopeValue: form.command.trim().replace(/^\/+/, "").toLowerCase(),
       priority: 10,
-    });
-  }
-
-  if (form.userOpenId.trim()) {
-    routes.push({
-      scopeType: "user",
-      scopeValue: form.userOpenId.trim(),
-      priority: 30,
     });
   }
 
@@ -394,10 +383,10 @@ export function AgentManager() {
           <div className="space-y-3">
             {[
               { label: "Prompt", value: "定义角色、边界与语气" },
-              { label: "Routing", value: "配置默认路由、/命令或用户绑定" },
+              { label: "Routing", value: "配置默认路由或 /命令" },
               { label: "Tools", value: "挂载飞书能力组与 MCP 外部工具" },
             ].map((item) => (
-              <div className="rounded-2xl border border-border bg-background/80 px-4 py-3" key={item.label}>
+              <div className="rounded-2xl border border-border bg-background px-4 py-3" key={item.label}>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
                   {item.label}
                 </p>
@@ -423,7 +412,7 @@ export function AgentManager() {
           value={String(agentMetrics.defaults)}
         />
         <WorkspaceStat
-          detail="已经配置过命令或用户路由的 Agent 数量。"
+          detail="已经配置过 /命令 路由的 Agent 数量。"
           label="Routes"
           value={String(agentMetrics.routed)}
         />
@@ -496,7 +485,7 @@ export function AgentManager() {
             </div>
           ) : null}
 
-        <WorkspacePanel className="grid gap-4 border-none bg-background/70 p-5 shadow-none md:grid-cols-3">
+        <WorkspacePanel className="grid gap-4 border-none bg-background p-5 shadow-none md:grid-cols-3">
           <div className="rounded-2xl border border-border bg-card p-4">
             <BotIcon className="size-4 text-foreground" />
             <p className="mt-3 text-sm font-semibold text-foreground">Identity</p>
@@ -508,7 +497,7 @@ export function AgentManager() {
             <RouteIcon className="size-4 text-foreground" />
             <p className="mt-3 text-sm font-semibold text-foreground">Routing</p>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              通过默认路由、命令或用户 Open ID 把请求落到正确 Agent。
+              通过默认路由或 /命令 把请求落到正确 Agent。
             </p>
           </div>
           <div className="rounded-2xl border border-border bg-card p-4">
@@ -647,34 +636,17 @@ export function AgentManager() {
           )}
         </section>
 
-        <div className="grid gap-4 border-t border-border pt-5 md:grid-cols-2">
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-foreground">/命令</span>
-            <input
-              className="h-11 rounded-xl border border-border bg-background px-3 font-mono text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
-              onChange={(event) =>
-                setForm((current) => ({ ...current, command: event.target.value }))
-              }
-              placeholder="sales"
-              value={form.command}
-            />
-          </label>
-
-          <label className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-foreground">用户 Open ID</span>
-            <input
-              className="h-11 rounded-xl border border-border bg-background px-3 font-mono text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
-              onChange={(event) =>
-                setForm((current) => ({
-                  ...current,
-                  userOpenId: event.target.value,
-                }))
-              }
-              placeholder="ou_xxx"
-              value={form.userOpenId}
-            />
-          </label>
-        </div>
+        <label className="flex flex-col gap-2 border-t border-border pt-5">
+          <span className="text-sm font-medium text-foreground">/命令</span>
+          <input
+            className="h-11 rounded-xl border border-border bg-background px-3 font-mono text-sm text-foreground outline-none transition-colors focus:border-foreground/40"
+            onChange={(event) =>
+              setForm((current) => ({ ...current, command: event.target.value }))
+            }
+            placeholder="sales"
+            value={form.command}
+          />
+        </label>
 
         <label className="flex w-fit items-center gap-3 rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground">
           <input

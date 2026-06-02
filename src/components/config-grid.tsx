@@ -91,7 +91,7 @@ type ConfigGridAddCardProps = {
 export function ConfigGridAddCard({ label, onClick }: ConfigGridAddCardProps) {
   return (
     <button
-      className="flex min-h-[212px] flex-col items-center justify-center gap-3 rounded-[24px] border border-dashed border-[color:var(--border-strong)] bg-[color:var(--panel)]/70 p-5 text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)]/30"
+      className="flex min-h-[212px] flex-col items-center justify-center gap-3 rounded-[24px] border border-dashed border-[color:var(--border-strong)] bg-card p-5 text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ring)]/30"
       onClick={onClick}
       type="button"
     >
@@ -120,7 +120,7 @@ export function ConfigEditorDialog({
 }: ConfigEditorDialogProps) {
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="flex max-h-[min(90vh,860px)] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-[28px] border border-[color:var(--border-strong)] bg-[color:var(--panel)] p-0 sm:max-w-2xl lg:max-w-3xl">
+      <DialogContent className="flex max-h-[min(90vh,860px)] max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-[28px] border border-[color:var(--border-strong)] bg-card p-0 sm:max-w-2xl lg:max-w-3xl">
         <DialogHeader className="shrink-0 border-b border-border px-6 py-5 pr-14">
           <DialogTitle className="text-lg font-semibold">{title}</DialogTitle>
           {description ? (

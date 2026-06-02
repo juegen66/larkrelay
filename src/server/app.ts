@@ -73,6 +73,7 @@ const feishuCredentialSchema = z.object({
     .string()
     .trim()
     .min(1, "Verification Token is required"),
+  encryptKey: z.string().trim().optional(),
 });
 
 const agentRouteInputSchema = z.object({
@@ -876,7 +877,18 @@ app.put("/feishu/credentials", async (c) => {
   try {
     const clerkId = await getSignedInUserId();
     const body = feishuCredentialSchema.parse(await c.req.json());
-    const credential = await upsertFeishuCredential({ clerkId, ...body });
+    const credential = await upsertFeishuCredential({
+      clerkId,
+      appId: body.appId,
+      appSecret: body.appSecret,
+      verificationToken: body.verificationToken,
+      encryptKey:
+        body.encryptKey === undefined
+          ? undefined
+          : body.encryptKey.length > 0
+            ? body.encryptKey
+            : null,
+    });
     clearTenantAccessToken(body.appId);
 
     return c.json(toPublicFeishuCredential(credential));
@@ -1241,8 +1253,17 @@ app.post("/mcp/servers/:id/validate", async (c) => {
 
 app.post("/feishu/events", async (c) => {
   try {
-    const body = await c.req.json();
-    const result = await handleFeishuEventRequest(body, c.req.query("appId"));
+    const rawBody = await c.req.text();
+    const body = rawBody ? JSON.parse(rawBody) : {};
+    const result = await handleFeishuEventRequest(body, {
+      appIdHint: c.req.query("appId"),
+      rawBody,
+      headers: {
+        timestamp: c.req.header("X-Lark-Request-Timestamp"),
+        nonce: c.req.header("X-Lark-Request-Nonce"),
+        signature: c.req.header("X-Lark-Signature"),
+      },
+    });
     return c.json(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : "invalid request";
