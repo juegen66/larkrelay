@@ -20,6 +20,11 @@ export type FeishuEventRequestContext = {
   };
 };
 
+export type PreparedFeishuEvent = {
+  credential: FeishuAppCredential;
+  payload: FeishuEventPayload;
+};
+
 function parseJsonPayload(raw: string): FeishuEventPayload {
   let parsed: unknown;
 
@@ -147,9 +152,9 @@ async function getCredential(payload: FeishuEventPayload, appIdHint?: string) {
   return credential;
 }
 
-async function dispatchFeishuEvent(
+export async function dispatchFeishuEvent(
   payload: FeishuEventPayload,
-  credential: FeishuAppCredential,
+  context: { appId: string; clerkId: string },
 ) {
   const eventType = payload.header?.event_type;
 
@@ -162,8 +167,8 @@ async function dispatchFeishuEvent(
 
       await handleMessageReceive(
         payload.event,
-        credential.appId,
-        credential.clerkId,
+        context.appId,
+        context.clerkId,
       );
       break;
     }
@@ -175,24 +180,63 @@ async function dispatchFeishuEvent(
   }
 }
 
-export async function handleFeishuEventRequest(
+export async function prepareFeishuEventRequest(
   raw: unknown,
   context: FeishuEventRequestContext = {},
-) {
+): Promise<PreparedFeishuEvent> {
   const payload = await resolvePayload(raw, context);
   const credential = await getCredential(payload, context.appIdHint);
+
+  return { payload, credential };
+}
+
+export function isUrlVerificationEvent(
+  payload: FeishuEventPayload,
+): payload is UrlVerificationPayload {
+  return isUrlVerification(payload);
+}
+
+export function getFeishuEventId(payload: FeishuEventPayload) {
+  return payload.header?.event_id;
+}
+
+export function getFeishuEventType(payload: FeishuEventPayload) {
+  return payload.header?.event_type ?? "unknown";
+}
+
+export function getFeishuMessageId(payload: FeishuEventPayload) {
+  if (!isMessageReceiveEvent(payload.event)) {
+    return undefined;
+  }
+
+  return payload.event.message.message_id;
+}
+
+export function getUrlVerificationResponse(
+  prepared: PreparedFeishuEvent,
+) {
+  const { payload, credential } = prepared;
 
   if (isUrlVerification(payload)) {
     assertVerificationToken(payload.token, credential);
     return { challenge: payload.challenge };
   }
 
+  return null;
+}
+
+export async function processFeishuEvent(prepared: PreparedFeishuEvent) {
+  const { payload, credential } = prepared;
+
   const token = payload.header?.token ?? payload.token;
   assertVerificationToken(token, credential);
 
   console.info("[feishu] event received", JSON.stringify(payload, null, 2));
   try {
-    await dispatchFeishuEvent(payload, credential);
+    await dispatchFeishuEvent(payload, {
+      appId: credential.appId,
+      clerkId: credential.clerkId,
+    });
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "message handler failed";
@@ -201,4 +245,18 @@ export async function handleFeishuEventRequest(
   }
 
   return { ok: true };
+}
+
+export async function handleFeishuEventRequest(
+  raw: unknown,
+  context: FeishuEventRequestContext = {},
+) {
+  const prepared = await prepareFeishuEventRequest(raw, context);
+  const challenge = getUrlVerificationResponse(prepared);
+
+  if (challenge) {
+    return challenge;
+  }
+
+  return processFeishuEvent(prepared);
 }

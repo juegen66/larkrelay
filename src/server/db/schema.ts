@@ -88,6 +88,50 @@ export const feishuConversationMessages = pgTable(
       table.createdAt,
     ),
     index("feishu_conversation_messages_message_idx").on(table.messageId),
+    uniqueIndex("feishu_conversation_messages_user_message_idx").on(
+      table.clerkId,
+      table.messageId,
+      table.role,
+    ),
+  ],
+);
+
+export const feishuWebhookEventStatus = pgEnum("feishu_webhook_event_status", [
+  "received",
+  "queued",
+  "processing",
+  "done",
+  "failed",
+]);
+
+export const feishuWebhookEvents = pgTable(
+  "feishu_webhook_events",
+  {
+    id: serial("id").primaryKey(),
+    clerkId: text("clerk_id").notNull(),
+    appId: text("app_id").notNull(),
+    eventId: text("event_id").notNull(),
+    eventType: text("event_type").notNull(),
+    messageId: text("message_id"),
+    status: feishuWebhookEventStatus("status").default("received").notNull(),
+    payload: text("payload").notNull(),
+    attemptCount: integer("attempt_count").default(0).notNull(),
+    lastError: text("last_error"),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    uniqueIndex("feishu_webhook_events_app_event_idx").on(
+      table.appId,
+      table.eventId,
+    ),
+    index("feishu_webhook_events_status_idx").on(table.status, table.updatedAt),
+    index("feishu_webhook_events_message_idx").on(table.messageId),
   ],
 );
 

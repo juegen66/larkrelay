@@ -74,7 +74,7 @@ export async function saveConversationMessage(message: ConversationMessage) {
     return;
   }
 
-  await db.insert(feishuConversationMessages).values({
+  const insert = db.insert(feishuConversationMessages).values({
     clerkId: message.clerkId,
     appId: message.appId,
     chatId: message.chatId,
@@ -83,4 +83,17 @@ export async function saveConversationMessage(message: ConversationMessage) {
     role: message.role,
     text,
   });
+
+  if (message.messageId) {
+    await insert.onConflictDoNothing({
+      target: [
+        feishuConversationMessages.clerkId,
+        feishuConversationMessages.messageId,
+        feishuConversationMessages.role,
+      ],
+    });
+    return;
+  }
+
+  await insert;
 }

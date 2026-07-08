@@ -43,6 +43,13 @@
       "when": 1780310400000,
       "tag": "0006_feishu_encrypt_key",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1780390000000,
+      "tag": "0007_feishu_qstash_queue",
+      "breakpoints": true
     }
   ]
 }

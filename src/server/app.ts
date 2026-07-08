@@ -41,7 +41,23 @@ import {
   upsertFeishuCredential,
 } from "@/server/feishu/credentials";
 import { clearTenantAccessToken } from "@/server/feishu/client";
-import { handleFeishuEventRequest } from "@/server/feishu/events";
+import {
+  claimFeishuWebhookEvent,
+  createOrGetFeishuWebhookEvent,
+  getFeishuWebhookEvent,
+  isTerminalWebhookEventStatus,
+  markFeishuWebhookEventDone,
+  markFeishuWebhookEventFailed,
+  markFeishuWebhookEventQueued,
+} from "@/server/feishu/event-inbox";
+import {
+  dispatchFeishuEvent,
+  getFeishuEventId,
+  getFeishuEventType,
+  getFeishuMessageId,
+  getUrlVerificationResponse,
+  prepareFeishuEventRequest,
+} from "@/server/feishu/events";
 import {
   buildFeishuOauthAuthorizeUrl,
   createFeishuOauthState,
@@ -63,6 +79,11 @@ import {
   updateUserMcpServer,
   validateUserMcpServer,
 } from "@/server/mcp";
+import {
+  publishFeishuEventJob,
+  type QueuedFeishuEventJob,
+  verifyQStashSignature,
+} from "@/server/feishu/qstash";
 
 const app = new Hono().basePath("/api");
 
@@ -1255,7 +1276,7 @@ app.post("/feishu/events", async (c) => {
   try {
     const rawBody = await c.req.text();
     const body = rawBody ? JSON.parse(rawBody) : {};
-    const result = await handleFeishuEventRequest(body, {
+    const prepared = await prepareFeishuEventRequest(body, {
       appIdHint: c.req.query("appId"),
       rawBody,
       headers: {
@@ -1264,11 +1285,126 @@ app.post("/feishu/events", async (c) => {
         signature: c.req.header("X-Lark-Signature"),
       },
     });
-    return c.json(result);
+    const challenge = getUrlVerificationResponse(prepared);
+
+    if (challenge) {
+      return c.json(challenge);
+    }
+
+    const eventId = getFeishuEventId(prepared.payload);
+    if (!eventId) {
+      throw new Error("missing Feishu event id");
+    }
+
+    const eventType = getFeishuEventType(prepared.payload);
+    const messageId = getFeishuMessageId(prepared.payload);
+    const record = await createOrGetFeishuWebhookEvent({
+      clerkId: prepared.credential.clerkId,
+      appId: prepared.credential.appId,
+      eventId,
+      eventType,
+      messageId,
+      payload: rawBody || JSON.stringify(prepared.payload),
+    });
+
+    if (!record) {
+      throw new Error("failed to persist Feishu webhook event");
+    }
+
+    if (
+      record.status === "queued" ||
+      record.status === "processing" ||
+      isTerminalWebhookEventStatus(record.status)
+    ) {
+      return c.json({ ok: true });
+    }
+
+    const destinationUrl = `${getRequestOrigin(c)}/api/feishu/events/process`;
+    await publishFeishuEventJob({
+      destinationUrl,
+      deduplicationId: eventId,
+      body: {
+        appId: prepared.credential.appId,
+        clerkId: prepared.credential.clerkId,
+        eventId,
+        eventType,
+        payload: prepared.payload,
+      },
+    });
+
+    await markFeishuWebhookEventQueued(prepared.credential.appId, eventId);
+    return c.json({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "invalid request";
     console.error("[feishu] webhook error:", message);
     return c.json({ error: message }, 400);
+  }
+});
+
+app.post("/feishu/events/process", async (c) => {
+  let job: QueuedFeishuEventJob | null = null;
+
+  try {
+    const rawBody = await c.req.text();
+    const signature = c.req.header("Upstash-Signature");
+
+    if (!signature) {
+      return c.json({ error: "missing QStash signature" }, 401);
+    }
+
+    await verifyQStashSignature({
+      signature,
+      rawBody,
+      url: `${getRequestOrigin(c)}/api/feishu/events/process`,
+    });
+
+    const parsed = rawBody ? (JSON.parse(rawBody) as unknown) : null;
+    if (!parsed || typeof parsed !== "object") {
+      throw new Error("invalid QStash payload");
+    }
+
+    const payload = parsed as Partial<QueuedFeishuEventJob>;
+    if (
+      !payload.appId ||
+      !payload.clerkId ||
+      !payload.eventId ||
+      !payload.eventType ||
+      !payload.payload
+    ) {
+      throw new Error("invalid Feishu event job");
+    }
+
+    job = payload as QueuedFeishuEventJob;
+    const existing = await getFeishuWebhookEvent(job.appId, job.eventId);
+    if (!existing) {
+      throw new Error("Feishu webhook event not found");
+    }
+
+    if (isTerminalWebhookEventStatus(existing.status)) {
+      return c.json({ ok: true });
+    }
+
+    const claimed = await claimFeishuWebhookEvent(job.appId, job.eventId);
+    if (!claimed) {
+      return c.json({ ok: true });
+    }
+
+    await dispatchFeishuEvent(job.payload, {
+      appId: job.appId,
+      clerkId: job.clerkId,
+    });
+
+    await markFeishuWebhookEventDone(job.appId, job.eventId);
+    return c.json({ ok: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "invalid request";
+
+    if (job) {
+      await markFeishuWebhookEventFailed(job.appId, job.eventId, message);
+    }
+
+    console.error("[feishu] async webhook error:", message);
+    return c.json({ error: message }, 500);
   }
 });
 
